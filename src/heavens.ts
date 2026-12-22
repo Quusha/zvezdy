@@ -76,6 +76,9 @@ const ART: ((g: SVGGElement) => void)[] = [
     el('path', { d: 'M36 59 L16 56 M36 62 L17 64 M64 59 L84 56 M64 62 L83 64', class: 'art thin' }, g);
   },
   (g) => {
+    // вспышка рыбки и стая, которая идёт следом
+    el('ellipse', { cx: 44, cy: 42, rx: 30, ry: 20, class: 'flash' }, g);
+    for (let k = 0; k < 6; k++) el('circle', { cx: 80 + k * 5, cy: 40 + Math.sin(k * 1.3) * 5, r: 1.6 - k * 0.15, class: 'school' }, g);
     el('circle', { cx: 24, cy: 39, r: 2.6, class: 'art fill' }, g);
     el('path', { d: 'M40 28 c5 10 5 22 -1 32', class: 'art thin' }, g);
     el('path', { d: 'M52 30 c-4 6 -4 14 0 20 M62 32 l8 -10 M62 52 l8 8', class: 'art thin' }, g);
@@ -84,6 +87,8 @@ const ART: ((g: SVGGElement) => void)[] = [
     }
   },
   (g) => {
+    // парус: полотно надувается от мачты
+    el('path', { d: 'M51 20 C68 32 74 52 70 72 L51 72 Z', class: 'sail' }, g);
     el('path', { d: 'M50 6 V78', class: 'art' }, g);
     el('path', { d: 'M50 6 L62 11 L50 15', class: 'art fill' }, g);
     el('path', { d: 'M50 22 C36 34 30 44 26 52', class: 'art thin' }, g);
@@ -392,6 +397,11 @@ export function live(gi: number, loud: boolean): void {
       break;
     }
     case 3: {
+      // кошка сходит с неба на своё место
+      if (loud) gsap.fromTo(lives[gi], { y: -16, opacity: 0.3 }, { y: 0, opacity: 1, duration: 1.1, ease: 'bounce.out' });
+      const wh = q('.thin');
+      gsap.set(wh, { transformOrigin: '50% 50%' });
+      tl.to(wh, { scaleX: 1.08, duration: 0.12, yoyo: true, repeat: 1 }, 0.6);
       const eyes = q('.eye, .pupil');
       gsap.set(eyes, { transformOrigin: '50% 50%' });
       tl.to({}, { duration: 2.2 })
@@ -405,6 +415,11 @@ export function live(gi: number, loud: boolean): void {
       break;
     }
     case 4: {
+      // одна вспышка, затем стая тянется за рыбкой
+      gsap.fromTo(q('.flash'), { opacity: 0 }, { opacity: 0.55, duration: 0.25, yoyo: true, repeat: 1, ease: 'power2.out' });
+      const sc = q('.school');
+      gsap.fromTo(sc, { opacity: 0, x: 10 }, { opacity: 0.85, x: 0, duration: 0.8, stagger: 0.12, delay: 0.3 });
+      gsap.to(sc, { y: (k) => (k % 2 ? 3 : -3), duration: 1.1, stagger: 0.15, repeat: -1, yoyo: true, ease: 'sine.inOut', delay: 1.2 });
       tl.to(lives[gi], { x: -4, y: -1.5, duration: 1.6, ease: 'sine.inOut' })
         .to(lives[gi], { x: 2, y: 1, duration: 1.8, ease: 'sine.inOut' })
         .to(lives[gi], { x: 0, y: 0, duration: 1.2, ease: 'sine.inOut' });
@@ -414,6 +429,11 @@ export function live(gi: number, loud: boolean): void {
       break;
     }
     case 5: {
+      // парус наполняется, и корабль чуть отрывается от созвездия
+      const sail = q('.sail');
+      gsap.set(sail, { svgOrigin: '51 46' });
+      gsap.fromTo(sail, { scaleX: 0.15, opacity: 0 }, { scaleX: 1, opacity: 0.85, duration: 1.4, ease: 'back.out(1.6)' });
+      if (loud) gsap.fromTo(lives[gi], { y: 0 }, { y: -7, duration: 1.6, ease: 'sine.inOut', yoyo: true, repeat: 1, delay: 0.6 });
       gsap.set(lives[gi], { svgOrigin: '50 80' });
       tl.to(lives[gi], { rotation: 3.5, duration: 1.8, ease: 'sine.inOut' })
         .to(lives[gi], { rotation: -3, duration: 2, ease: 'sine.inOut' })

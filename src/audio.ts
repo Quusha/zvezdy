@@ -127,3 +127,39 @@ export function tink(): void {
   if (!sound.on) return;
   bell(NOTES[Math.floor(Math.random() * NOTES.length)] * 2, 0, 0.25);
 }
+
+/** Мурлыканье: низкий гул, который дрожит примерно 22 раза в секунду. */
+export function purr(): void {
+  if (!sound.on) return;
+  const a = ctx();
+  if (!a || !master) return;
+  const t = a.currentTime;
+  const o = a.createOscillator();
+  const f = a.createBiquadFilter();
+  const am = a.createGain();
+  const lfo = a.createOscillator();
+  const lg = a.createGain();
+  const env = a.createGain();
+  o.type = 'sawtooth';
+  o.frequency.value = 46;
+  f.type = 'lowpass';
+  f.frequency.value = 240;
+  am.gain.value = 0.5;
+  lfo.frequency.value = 22;
+  lg.gain.value = 0.5;
+  lfo.connect(lg).connect(am.gain);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(0.22, t + 0.25);
+  env.gain.linearRampToValueAtTime(0.0001, t + 1.4);
+  o.connect(f).connect(am).connect(env).connect(master);
+  o.start(t);
+  lfo.start(t);
+  o.stop(t + 1.5);
+  lfo.stop(t + 1.5);
+}
+
+/** Капля по воде: низкий мягкий звон. */
+export function drip(): void {
+  if (!sound.on) return;
+  bell(NOTES[Math.floor(Math.random() * 5)] / 2, 0, 0.55);
+}

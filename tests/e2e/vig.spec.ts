@@ -162,3 +162,68 @@ test('миры 2 и 3: сценки q08-q21 раскрываются, вопро
   await expect.poll(() => server.rows.size, { timeout: 5000 }).toBe(21);
   expect(errors).toEqual([]);
 });
+
+test('миры 4, 5 и 6: сценки q22-q42 раскрываются, вопросы читаются быстрее 1.4 с, активности не мешают', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = watchErrors(page);
+  const server = new MockServer();
+  await server.attach(page);
+  await open(page);
+  await page.locator('#go').click();
+  for (let g = 0; g < 3; g++) {
+    for (let i = g * 7; i < g * 7 + 7; i++) await answer(page, i);
+    await page.locator('#stage button').first().click();
+  }
+  const vig = page.locator('canvas.vig');
+  const plays: [string, string, (p: Page) => Promise<void>][] = [
+    ['Это кошка', 'Поведи огонёк, кошка заметит', async (p) => {
+      await p.mouse.move(300, 300);
+      await p.mouse.down();
+      for (let k = 0; k < 20; k++) await p.mouse.move(300 - k * 8, 300 + k * 3);
+      await p.waitForTimeout(1500);
+      await p.mouse.up();
+    }],
+    ['Это рыбка', 'Коснись воды', async (p) => {
+      await p.mouse.move(200, 300);
+      await p.mouse.down();
+      for (let k = 0; k < 30; k++) await p.mouse.move(200 + Math.cos(k / 4) * 60, 300 + Math.sin(k / 4) * 30);
+      await p.mouse.up();
+    }],
+    ['Это парусник', 'Смахни, чтобы поймать ветер', async (p) => {
+      for (let n = 0; n < 3; n++) {
+        await p.mouse.move(40, 320);
+        await p.mouse.down();
+        for (let k = 0; k <= 10; k++) await p.mouse.move(40 + k * 30, 320);
+        await p.mouse.up();
+      }
+    }],
+  ];
+  for (let g = 3; g < 6; g++) {
+    for (let i = g * 7; i < g * 7 + 7; i++) {
+      await expect(page.locator('#qh')).toHaveText(QUESTIONS[i].text);
+      await expect.poll(async () => Number(await vig.evaluate((e) => getComputedStyle(e).opacity)), { timeout: 3000 }).toBeGreaterThan(0.95);
+      await fill(page, i);
+      await page.waitForTimeout(300);
+      if (QUESTIONS[i].star === 6) {
+        await page.locator('#next').click();
+        continue;
+      }
+      const ms = await pressToReadable(page);
+      expect(ms, `от нажатия до читаемого вопроса после ${QUESTIONS[i].id}`).toBeLessThan(1400);
+    }
+    const [title, act, play] = plays[g - 3];
+    await expect(page.locator('#stage h2')).toHaveText(title);
+    await expect(page.locator('#stage .act')).toHaveText(act);
+    await page.waitForTimeout(3500);
+    await play(page);
+    await expect(page.locator('canvas.play')).toHaveCount(1);
+    await noHorizontalScroll(page);
+    // первая кнопка ведёт дальше и нажимается сразу после игры
+    await page.locator('#stage button').first().click();
+    if (g < 5) await expect(page.locator('#qh')).toHaveText(QUESTIONS[(g + 1) * 7].text);
+  }
+  await expect(page.locator('html')).not.toHaveClass(/charge-on/);
+  await expect.poll(() => server.rows.size, { timeout: 5000 }).toBe(42);
+  expect(errors).toEqual([]);
+});

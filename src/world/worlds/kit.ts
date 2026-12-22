@@ -65,6 +65,17 @@ export function fireMat(common: Record<string, U<unknown>>): FireMat {
   }) as FireMat;
 }
 
+/** Материал по своему фрагментному шейдеру; additive: складывается светом. */
+export function shaderMat<T extends Record<string, U<unknown>>>(frag: string, uniforms: T, additive = false): ShaderMaterial & { uniforms: T } {
+  return new ShaderMaterial({
+    uniforms,
+    vertexShader: VERT,
+    fragmentShader: frag,
+    ...flat,
+    ...(additive ? { blending: AdditiveBlending } : {}),
+  }) as ShaderMaterial & { uniforms: T };
+}
+
 /** Сетки мира: собрать заново при смене размера, убрать без утечек. */
 export function meshes() {
   const list: Mesh[] = [];

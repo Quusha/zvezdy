@@ -12,10 +12,13 @@ import { createSky } from './sky';
 import { createStorm } from './worlds/storm';
 import { createWinter } from './worlds/winter';
 import { createFeast } from './worlds/feast';
+import { createRoofs } from './worlds/roofs';
+import { createDeep } from './worlds/deep';
+import { createVoyage } from './worlds/voyage';
 import type { World } from './types';
 
 type Maker = (common: Record<string, { value: unknown }>) => World;
-const MAKERS: Maker[] = [createStorm, createWinter, createFeast];
+const MAKERS: Maker[] = [createStorm, createWinter, createFeast, createRoofs, createDeep, createVoyage];
 /** Миры, которых ещё нет, показывают набережную. */
 const makerFor = (i: number) => (MAKERS[i] ? i : 0);
 /** Перелёт между мирами, секунды. */

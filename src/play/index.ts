@@ -11,13 +11,16 @@ const LOADERS: (() => Promise<Play>)[] = [
   () => Promise.resolve(charge),
   () => import('./frost'),
   () => import('./tea'),
+  () => import('./cat'),
+  () => import('./river'),
+  () => import('./wind'),
 ];
 const loaded: (Play | null)[] = [charge];
 let current: Play | null = null;
 let want = -1;
 
 /** Подписи активностей на экране фигуры. */
-export const ACTIVITY = ['Заряди облако и отпусти', 'Нарисуй что-нибудь на стекле', 'Разлей чай по пиалам'];
+export const ACTIVITY = ['Заряди облако и отпусти', 'Нарисуй что-нибудь на стекле', 'Разлей чай по пиалам', 'Поведи огонёк, кошка заметит', 'Коснись воды', 'Смахни, чтобы поймать ветер'];
 
 export function hasPlay(g: number): boolean {
   return !!LOADERS[g] && !motion.reduced;

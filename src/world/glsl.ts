@@ -332,3 +332,88 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }
 `;
+
+/** Большая луна: диск с морями, мягкий ореол. */
+export const MOON_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec2 uC;
+uniform float uR, uGlowK;
+uniform vec3 uCol, uHalo;
+${NOISE}
+void main() {
+  vec2 d = (vPos - uC) / uR;
+  float r = length(d);
+  float disc = smoothstep(1.0, 0.985, r);
+  float maria = fbm3(d * 2.2 + 3.0);
+  vec3 c = uCol * (0.9 - 0.1 * smoothstep(0.4, 0.75, maria));
+  c *= 1.0 - 0.2 * smoothstep(0.3, 1.0, r) * smoothstep(-0.4, 0.8, d.x + d.y);
+  float halo = exp(-max(r - 1.0, 0.0) * 2.6) * 0.38 * uGlowK + exp(-max(r - 1.0, 0.0) * 9.0) * 0.3;
+  float a = max(disc, halo);
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(mix(uHalo, c, disc), a);
+}
+`;
+
+/** Лучи света сквозь лёд: полосы шума сверху вниз, складываются светом. */
+export const RAYS_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec2 uRes;
+uniform float uTime, uTop, uK;
+uniform vec3 uCol;
+${NOISE}
+void main() {
+  float y = (vPos.y - uTop) / uRes.y;
+  float x = vPos.x / uRes.x + y * 0.22;
+  float n = noise(vec2(x * 9.0, uTime * 0.12)) * noise(vec2(x * 23.0 + 4.0, uTime * 0.2));
+  float a = smoothstep(0.15, 0.6, n) * exp(-y * 2.4) * smoothstep(0.0, 0.05, y) * uK;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(uCol, a * 0.5);
+}
+`;
+
+/** Каустика на дне: сетка светлых прожилок. */
+export const CAUSTIC_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec3 uA, uB, uLight;
+uniform float uY0, uY1, uTime, uK;
+uniform vec2 uOff;
+${NOISE}
+void main() {
+  float k = clamp((vPos.y - uY0) / max(1.0, uY1 - uY0), 0.0, 1.0);
+  vec3 c = mix(uA, uB, k);
+  vec2 p = (vPos - uOff) * 0.018;
+  float n1 = noise(p + vec2(uTime * 0.15, 0.0)), n2 = noise(p * 1.7 - vec2(0.0, uTime * 0.12));
+  float v = pow(1.0 - abs(n1 - n2) * 2.0, 8.0);
+  c += uLight * v * uK * (1.0 - k * 0.6);
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+
+/** Небесная река: светлая лента из шума и звёздной пыли. */
+export const RIVER_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec2 uRes;
+uniform vec4 uRiver;
+uniform float uTime, uK;
+uniform vec3 uA, uB, uC;
+${NOISE}
+void main() {
+  float yc = uRiver.x - vPos.x * uRiver.y + sin(vPos.x * uRiver.z + uRiver.w) * 30.0;
+  float w = uRes.y * 0.16;
+  float d = (vPos.y - yc) / w;
+  float band = exp(-d * d * 1.8);
+  float n = fbm3(vec2(vPos.x * 0.004 - uTime * 0.01, vPos.y * 0.012));
+  float dust = fbm3(vec2(vPos.x * 0.011 + uTime * 0.02, vPos.y * 0.03));
+  vec3 col = mix(uA, uB, smoothstep(0.3, 0.8, n)) + uC * smoothstep(0.55, 0.9, dust) * 0.6;
+  // тёмная прожилка посередине, как в настоящем Млечном Пути
+  float lane = 1.0 - 0.45 * exp(-pow((d + 0.15 * sin(vPos.x * 0.006)) * 3.2, 2.0)) * smoothstep(0.35, 0.7, n);
+  float a = band * (0.35 + 0.65 * n) * lane * uK;
+  float st = step(0.996, hash(floor(vPos / 2.0))) * band * 1.2;
+  if (a + st < 0.003) discard;
+  gl_FragColor = vec4(col + vec3(st * 1.5), clamp(a + st, 0.0, 1.0));
+}
+`;

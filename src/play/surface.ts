@@ -101,3 +101,11 @@ export function surface(hand: Hand) {
     },
   };
 }
+
+/** Полоса для игры над панелью вопроса (на телефоне) или слева от неё (на широком экране). */
+export function lane(w: number, h: number, r: number): { x0: number; x1: number; y: number; side: boolean } {
+  const st = document.getElementById('stage')?.getBoundingClientRect();
+  const side = !!st && st.left > w * 0.4;
+  if (st && side) return { x0: w * 0.06, x1: Math.max(w * 0.06 + r * 12, st.left - 40), y: h * 0.78, side };
+  return { x0: w * 0.06, x1: w * 0.94, y: st ? Math.max(h * 0.3, st.top - r * 1.6) : h * 0.45, side };
+}

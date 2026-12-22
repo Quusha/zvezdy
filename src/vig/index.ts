@@ -8,7 +8,7 @@ import type { Draft } from '../store';
 import type { Scene, SceneFactory, V } from './kit';
 
 type Pack = Record<string, SceneFactory>;
-const LOADERS: (() => Promise<{ default: Pack }>)[] = [() => import('./warmup'), () => import('./home'), () => import('./people')];
+const LOADERS: (() => Promise<{ default: Pack }>)[] = [() => import('./warmup'), () => import('./home'), () => import('./people'), () => import('./self'), () => import('./moments'), () => import('./further')];
 const packs: (Pack | null)[] = [];
 const loading: (Promise<Pack | null> | null)[] = [];
 
@@ -36,6 +36,8 @@ let energy = 0;
 let token = 0;
 /** пока сценка сворачивается, следующая ждёт */
 let busy: Promise<void> = Promise.resolve();
+/** Завершить текущий уход досрочно: иначе снятая анимация оставит его висеть навсегда. */
+let settle: (() => void) | null = null;
 let visible = false;
 let acc = '255,228,92';
 
@@ -89,6 +91,7 @@ export async function showVig(group: number, id: string, d: Draft): Promise<void
 
 export function hideVig(): void {
   token++;
+  settle?.();
   scene = null;
   visible = false;
   gsap.killTweensOf(cv);
@@ -113,7 +116,13 @@ export function swirl(): Promise<void> {
   if (!visible) return Promise.resolve();
   token++;
   const own = !motion.reduced && scene?.leave ? Math.min(0.6, scene.leave()) : 0;
-  const done = new Promise<void>((res) => {
+  const done = new Promise<void>((done_) => {
+    const res = () => {
+      settle = null;
+      done_();
+    };
+    settle?.();
+    settle = res;
     gsap.killTweensOf(cv);
     if (own) {
       // сценка уходит сама (открытка улетает самолётиком), потом гаснет
@@ -145,7 +154,13 @@ export function swirl(): Promise<void> {
 export function sink(): Promise<void> {
   if (!visible) return Promise.resolve();
   token++;
-  const done = new Promise<void>((res) => {
+  const done = new Promise<void>((done_) => {
+    const res = () => {
+      settle = null;
+      done_();
+    };
+    settle?.();
+    settle = res;
     gsap.killTweensOf(cv);
     gsap.to(cv, {
       opacity: 0, y: motion.reduced ? 0 : 26, duration: motion.reduced ? 0.3 : 0.4, ease: 'power2.in',

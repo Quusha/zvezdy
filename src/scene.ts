@@ -79,6 +79,9 @@ export const sky = {
   waveColor: [255, 255, 255] as RGB,
   /** вспышка окон юрты после касания */
   hearth: 0,
+  /** созвездие собрано: номер и время (performance.now), мир отвечает своей сценой */
+  figure: -1,
+  figureAt: 0,
   /** бегущая волна огней по мосту: 0..1, -1 выключено */
   bridgeRun: -1,
 };
@@ -917,6 +920,12 @@ export function sceneHit(x: number, y: number): 'yurt' | 'bridge' | 'sky' {
   if (inBox(yurtBox)) return 'yurt';
   if (inBox(bridgeBox)) return 'bridge';
   return 'sky';
+}
+
+/** Фигура созвездия ожила: мир показывает свою часть сцены. */
+export function figurePulse(g: number): void {
+  sky.figure = g;
+  sky.figureAt = performance.now();
 }
 
 export function hearthGlow(): void {

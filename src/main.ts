@@ -12,7 +12,7 @@ import {
 } from './store';
 import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
 import { clamp, motion, startLoop } from './motion';
-import { initScene, setSky, sky, colorWave, shootingStar, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
+import { initScene, setSky, sky, colorWave, shootingStar, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO, figurePulse } from './scene';
 import { setFocusRect, startWorld, worldTap } from './world';
 import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
 import * as H from './heavens';
@@ -712,6 +712,7 @@ function showGroup(g: number, play: boolean, delay = 0): void {
   const tl = gsap.timeline();
   tl.add(H.completeScene(g), delay);
   tl.add(() => dombra(g), delay + 0.15);
+  tl.add(() => figurePulse(g), delay + 0.4);
   tl.to(stage, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, delay + 1.05);
   tl.add(() => {
     gsap.set(nodes, { opacity: 1 });
