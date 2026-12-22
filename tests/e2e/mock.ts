@@ -10,6 +10,8 @@ export class MockServer {
   rows = new Map<string, Row>();
   tombs = new Map<string, string>();
   offline = false;
+  /** задержка ответа на load, как у настоящего Apps Script */
+  loadDelay = 0;
   requests: any[] = [];
 
   async attach(page: Page) {
@@ -26,7 +28,11 @@ export class MockServer {
     const reply = (o: unknown) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o) });
     if (req.method() !== 'POST' || !body) return reply({ ok: false, error: 'bad_request' });
     if (body.key !== KEY) return reply({ ok: false, error: 'auth' });
-    if (body.action === 'load') return reply({ ok: true, answers: [...this.rows.values()] });
+    if (body.action === 'load') {
+      const snapshot = [...this.rows.values()].map((r) => ({ ...r }));
+      if (this.loadDelay) await new Promise((r) => setTimeout(r, this.loadDelay));
+      return reply({ ok: true, answers: snapshot });
+    }
     if (body.action === 'save') {
       const saved: string[] = [], skipped: string[] = [];
       for (const it of body.answers) {

@@ -219,10 +219,12 @@ export type LoadResult = 'ok' | 'auth' | 'offline' | 'off';
 export async function load(): Promise<LoadResult> {
   if (!configured()) return 'off';
   if (!key) return 'auth';
+  // Всё, что подтверждено позже этой отметки, снимок с сервера знать не может.
+  const asked = new Date().toISOString();
   try {
     const res = await call({ action: 'load', key });
     if (res && res.ok === true && Array.isArray(res.answers)) {
-      merge(res.answers as Wire[]);
+      merge(res.answers as Wire[], asked);
       if (!pending() && Object.values(answers).some((a) => a.synced)) setStatus('saved');
       return 'ok';
     }
@@ -234,7 +236,7 @@ export async function load(): Promise<LoadResult> {
 }
 
 /** Слияние: по каждому id побеждает более новая версия. Неотправленное не теряется. */
-export function merge(list: Wire[]): void {
+export function merge(list: Wire[], asked = ''): void {
   const seen = new Set<string>();
   for (const w of list) {
     if (!BY_ID.has(w.id)) continue;
@@ -257,6 +259,7 @@ export function merge(list: Wire[]): void {
   for (const q of QUESTIONS) {
     const a = answers[q.id];
     if (!a || seen.has(q.id) || queue[q.id]) continue;
+    if (asked && a.updatedAt >= asked) continue; // сохранено, пока снимок был в пути
     if (a.synced) delete answers[q.id]; // стёрто на другом устройстве
     else queue[q.id] = encode(q, a, a.updatedAt); // по какой-то причине не отправлено
   }

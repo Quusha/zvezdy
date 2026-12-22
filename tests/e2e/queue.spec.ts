@@ -128,3 +128,21 @@ test('без ключа в адресе спокойный экран', async ({
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Нужна личная ссылка' })).toBeVisible();
 });
+
+test('медленная загрузка при открытии не стирает только что сохранённый ответ', async ({ page }) => {
+  const server = new MockServer();
+  server.loadDelay = 3000;
+  await server.attach(page);
+  await open(page);
+  await page.locator('#go').click();
+  await answer(page, 0, 'успела до загрузки');
+  await expect.poll(() => server.rows.get('q01')?.text).toBe('успела до загрузки');
+  await page.waitForTimeout(3500); // снимок без ответа приходит уже после сохранения
+  await page.getByRole('button', { name: 'Назад' }).click();
+  await expect(page.locator('.opts button[aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.locator('#note')).toHaveValue('успела до загрузки');
+  await page.locator('#note').fill('исправила');
+  await page.locator('#next').click();
+  await expect.poll(() => server.rows.get('q01')?.text).toBe('исправила');
+  expect(server.rows.get('q01')!.value).toBe(QUESTIONS[0].options![0]);
+});
