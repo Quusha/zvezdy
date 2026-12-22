@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_URL="$(git remote get-url origin)"
-BASE=/zvezdy/ npm run build
+BASE=./ npm run build
 touch dist/.nojekyll
 cd dist
 rm -rf .git
