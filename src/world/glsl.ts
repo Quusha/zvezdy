@@ -250,3 +250,85 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }
 `;
+
+/** Земля мира: снег или степь. Тёплые пятна от окон и огня, искорки инея. */
+export const GROUND_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec3 uA, uB, uPoolCol;
+uniform float uY0, uY1, uN, uGlit, uTime, uPoolK;
+uniform vec2 uOff;
+uniform float uPx[8];
+uniform float uPy[8];
+uniform float uPr[8];
+${NOISE}
+void main() {
+  float k = clamp((vPos.y - uY0) / max(1.0, uY1 - uY0), 0.0, 1.0);
+  vec3 c = mix(uA, uB, pow(k, 0.8));
+  // мягкие волны сугробов или кочек
+  float n = noise(vec2(vPos.x * 0.012, vPos.y * 0.05));
+  c *= 0.92 + 0.12 * n;
+  float light = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= uN) break;
+    vec2 d = (vPos - vec2(uPx[i], uPy[i]) - uOff) / vec2(uPr[i], uPr[i] * 0.38);
+    light += exp(-dot(d, d) * 1.6);
+  }
+  c += uPoolCol * light * uPoolK;
+  // иней блестит то здесь, то там
+  if (uGlit > 0.0) {
+    vec2 cell = floor(vPos / 3.0);
+    float h = hash(cell);
+    float tw = pow(max(0.0, sin(uTime * (0.8 + h * 3.0) + h * 60.0)), 24.0);
+    c += vec3(1.0, 0.97, 0.92) * step(0.994, h) * tw * uGlit * (0.25 + 0.6 * k);
+  }
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+
+/** Костёр: язык пламени из шума, складывается светом. */
+export const FIRE_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec4 uBox;
+uniform float uTime, uBoost;
+${NOISE}
+void main() {
+  float cx = (uBox.x + uBox.z) * 0.5, hw = (uBox.z - uBox.x) * 0.5;
+  vec2 uv = vec2((vPos.x - cx) / hw, (uBox.w - vPos.y) / (uBox.w - uBox.y));
+  float n = fbm3(vec2(uv.x * 2.2, uv.y * 2.6 - uTime * 2.6));
+  float w = (1.0 - uv.y) * 0.75 + 0.12;
+  float d = abs(uv.x + (n - 0.5) * 0.7 * uv.y) / w;
+  float shape = smoothstep(1.0, 0.25, d) * smoothstep(1.0, 0.45, uv.y * (0.85 - 0.2 * uBoost) + (n - 0.5) * 0.55);
+  shape *= smoothstep(-0.02, 0.08, uv.y);
+  vec3 col = mix(vec3(1.0, 0.3, 0.08), vec3(1.0, 0.78, 0.35), smoothstep(0.2, 0.9, shape));
+  col = mix(col, vec3(1.0, 0.97, 0.85), smoothstep(0.8, 1.0, shape) * (1.0 - uv.y));
+  float a = shape * (0.9 + 0.3 * uBoost);
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(col, a);
+}
+`;
+
+/** Скатерть дастархана: тёплый фон и узорная кайма. */
+export const CLOTH_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vPos;
+uniform vec3 uA, uB, uGold;
+uniform vec4 uBox;
+uniform float uFire;
+uniform vec2 uFirePos;
+void main() {
+  float u = (vPos.x - uBox.x) / (uBox.z - uBox.x);
+  float v = (vPos.y - uBox.y) / (uBox.w - uBox.y);
+  vec3 c = mix(uA, uB, v);
+  float edge = min(min(u, 1.0 - u) * 6.0, min(v, 1.0 - v));
+  float band = smoothstep(0.1, 0.08, edge) * smoothstep(0.02, 0.04, edge);
+  // ромбы по кайме
+  float px = fract(vPos.x / 14.0), py = fract(vPos.y / 7.0);
+  float dia = step(abs(px - 0.5) + abs(py - 0.5), 0.32);
+  c = mix(c, uGold, band * (0.35 + 0.4 * dia));
+  float fl = exp(-length((vPos - uFirePos) / vec2(420.0, 160.0)));
+  c += uGold * fl * 0.25 * uFire;
+  gl_FragColor = vec4(c, 1.0);
+}
+`;

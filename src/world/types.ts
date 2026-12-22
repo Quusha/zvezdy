@@ -14,6 +14,8 @@ export interface FrameCtx {
   tiltY: number;
   /** 0..1, холмы поднимаются при первом входе */
   rise: number;
+  /** 0..1, мир уходит вниз при перелёте к следующему (1 = его не видно) */
+  away: number;
   sky: Sky;
 }
 
@@ -27,7 +29,10 @@ export interface World {
   /** 0 = полная жизнь, 1 = она пишет, фон успокоился */
   setCalm(k: number): void;
   /** что под пальцем; null, если мир касание не обработал */
-  tap(x: number, y: number): 'bridge' | 'sky' | null;
+  tap(x: number, y: number): 'bridge' | 'yurt' | 'sky' | null;
+  /** нужна ли миру копия неба для отражения в воде */
+  wantsRefl?: boolean;
+  setRefl?(tex: import('three').Texture | null): void;
   /** активность: облако под пальцем наливается светом (k 0..1) */
   charge?(x: number, y: number, k: number): void;
   /** активность: удар молнии освещает облака вокруг точки */

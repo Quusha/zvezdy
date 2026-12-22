@@ -50,16 +50,22 @@ const ART: ((g: SVGGElement) => void)[] = [
     el('path', { d: 'M62 24 V14 H70 V32', class: 'art' }, g);
     el('path', { d: 'M66 12 c-3 -4 3 -6 0 -10', class: 'art thin smoke' }, g);
     el('rect', { x: 43, y: 56, width: 14, height: 20, rx: 1.5, class: 'art' }, g);
+    // объём: боковая стена и скат уходят вглубь
+    el('path', { d: 'M78 76 L90 68 V36 L78 42 M50 14 L62 8 L90 36', class: 'art thin vol' }, g);
     el('rect', { x: 28, y: 49, width: 11, height: 11, rx: 1, class: 'window' }, g);
+    el('path', { d: 'M81 54.5 L86 52 V59 L81 61.5 Z', class: 'window w2' }, g);
     el('rect', { x: 28, y: 49, width: 11, height: 11, rx: 1, class: 'art' }, g);
     el('path', { d: 'M33.5 49 V60 M28 54.5 H39', class: 'art thin' }, g);
   },
   (g) => {
+    el('ellipse', { cx: 45, cy: 30, rx: 25, ry: 3.4, class: 'tea' }, g);
     el('ellipse', { cx: 45, cy: 26, rx: 27, ry: 4, class: 'art' }, g);
     el('ellipse', { cx: 45, cy: 78, rx: 36, ry: 4.5, class: 'art' }, g);
     for (const [i, x] of [32, 45, 58].entries()) {
       el('path', { d: `M${x} 19 c-4 -6 4 -9 0 -15 c-4 -6 3 -9 0 -14`, class: 'art thin steam s' + i }, g);
     }
+    // пар складывается в цепочку огоньков
+    for (let k = 0; k < 7; k++) el('circle', { cx: 32 + k * 4.3, cy: -6 - Math.sin((k / 6) * Math.PI) * 7, r: 1.3, class: 'bead' }, g);
   },
   (g) => {
     const eyes = el('g', { class: 'eyes' }, g);
@@ -362,12 +368,23 @@ export function live(gi: number, loud: boolean): void {
     }
     case 1: {
       const w = q('.window');
-      gsap.to(w, { opacity: 1, duration: 0.6, delay: 0.1 });
+      const vol = q('.vol') as NodeListOf<SVGPathElement>;
+      vol.forEach((p) => {
+        const L = p.getTotalLength();
+        gsap.fromTo(p, { strokeDasharray: L, strokeDashoffset: L, opacity: 0.75 }, { strokeDashoffset: 0, duration: 1.1, ease: 'power2.inOut' });
+      });
+      gsap.to(w, { opacity: 1, duration: 0.6, delay: 0.1, stagger: 0.35 });
       tl.to(w, { opacity: 0.75, duration: 1.4, ease: 'sine.inOut' }).to(w, { opacity: 1, duration: 1.6, ease: 'sine.inOut' });
       gsap.fromTo(q('.smoke'), { y: 2, opacity: 0 }, { y: -6, opacity: 0.6, duration: 2.4, repeat: -1, ease: 'sine.out' });
       break;
     }
     case 2: {
+      // чашка наполняется снизу вверх
+      gsap.fromTo(q('.tea'), { attr: { cy: 70, rx: 17 }, opacity: 0 }, { attr: { cy: 30, rx: 25 }, opacity: 0.85, duration: 1.4, ease: 'power2.out' });
+      const beads = q('.bead');
+      gsap.set(beads, { opacity: 0 });
+      gsap.to(beads, { opacity: 1, duration: 0.25, stagger: 0.12, delay: 1.2 });
+      gsap.to(beads, { opacity: 0.45, duration: 0.9, stagger: { each: 0.15, repeat: -1, yoyo: true }, delay: 2.2, ease: 'sine.inOut' });
       q('.steam').forEach((s, k) => {
         tl.fromTo(s, { y: 4, opacity: 0 }, { y: -8, opacity: 0.8, duration: 1.4, ease: 'sine.out' }, k * 0.6)
           .to(s, { y: -16, opacity: 0, duration: 1.2, ease: 'sine.in' }, k * 0.6 + 1.4);

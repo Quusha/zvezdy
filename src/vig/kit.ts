@@ -28,6 +28,8 @@ export interface V {
 
 export interface Scene {
   draw(v: V): void;
+  /** свой уход вместо закручивания; вернуть длительность в секундах */
+  leave?(): number;
 }
 
 export type SceneFactory = () => Scene;

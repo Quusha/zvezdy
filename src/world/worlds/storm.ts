@@ -45,7 +45,7 @@ function fill(): ShaderMaterial & { uniforms: { uA: U<Vector3>; uB: U<Vector3>; 
   }) as any;
 }
 
-export function createStorm(common: Record<string, { value: unknown }>): World & { setRefl(tex: Texture | null): void } {
+export function createStorm(common: Record<string, { value: unknown }>): World {
   const group = new Group();
   const far = new Group();
   const bridge = new Group();
@@ -78,7 +78,8 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
   const waterU = { uHorizon: { value: 0 }, uBank: { value: 1 }, uReflOn: { value: 0 }, uRefl: { value: null as Texture | null } };
   const waterMat = new ShaderMaterial({ uniforms: { ...common, ...waterU }, vertexShader: VERT, fragmentShader: WATER_FRAG, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide });
 
-  const parts = createParticles(common, { wind: 140, sparks: 70 });
+  const partsU = { ...common, uIntro: { value: 1 } };
+  const parts = createParticles(partsU, { wind: 140, sparks: 70 });
   parts.points.renderOrder = 6;
   const bolt = createBolt();
   bolt.mesh.renderOrder = -5;
@@ -330,6 +331,7 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
 
   const world = {
     group,
+    wantsRefl: true,
     get noReflect(): Object3D[] {
       return [water!, front, parts.points];
     },
@@ -382,7 +384,8 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
       const p = c.pal;
       const T = c.skyT;
       const still = motion.reduced;
-      const rise = -(1 - c.rise) * H * 0.25;
+      const rise = -(1 - c.rise) * H * 0.25 - c.away * H * 0.72;
+      partsU.uIntro.value = skyState.intro * (1 - c.away);
       const k = still ? 0 : 1 - calm;
       far.position.set(c.tiltX * 4 * k, rise - c.tiltY * 1.5 * k, 0);
       bridge.position.set(c.tiltX * 6 * k, rise - c.tiltY * 2 * k, 0);

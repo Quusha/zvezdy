@@ -8,7 +8,7 @@ import type { Draft } from '../store';
 import type { Scene, SceneFactory, V } from './kit';
 
 type Pack = Record<string, SceneFactory>;
-const LOADERS: (() => Promise<{ default: Pack }>)[] = [() => import('./warmup')];
+const LOADERS: (() => Promise<{ default: Pack }>)[] = [() => import('./warmup'), () => import('./home'), () => import('./people')];
 const packs: (Pack | null)[] = [];
 const loading: (Promise<Pack | null> | null)[] = [];
 
@@ -112,8 +112,21 @@ export function vigCenter(): { x: number; y: number } | null {
 export function swirl(): Promise<void> {
   if (!visible) return Promise.resolve();
   token++;
+  const own = !motion.reduced && scene?.leave ? Math.min(0.6, scene.leave()) : 0;
   const done = new Promise<void>((res) => {
     gsap.killTweensOf(cv);
+    if (own) {
+      // сценка уходит сама (открытка улетает самолётиком), потом гаснет
+      gsap.to(cv, {
+        opacity: 0, duration: 0.15, delay: own, ease: 'power1.in',
+        onComplete: () => {
+          scene = null;
+          visible = false;
+          res();
+        },
+      });
+      return;
+    }
     gsap.to(cv, {
       ...(motion.reduced ? { opacity: 0, duration: 0.3 } : { rotate: 200, scale: 0.02, opacity: 0.2, duration: 0.35, ease: 'expo.in' }),
       onComplete: () => {

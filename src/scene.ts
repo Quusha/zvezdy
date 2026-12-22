@@ -70,6 +70,8 @@ function palAt(t: number): Pal {
 /** Состояние сцены: всё, что анимирует GSAP. */
 export const sky = {
   t: 1,
+  /** куда летит небо: мир меняется сразу, не дожидаясь середины перелёта */
+  goal: 1,
   intro: 1,
   hills: 1,
   flash: 0,
@@ -931,6 +933,7 @@ export function bridgeLights(): void {
 let skyTween: gsap.core.Tween | null = null;
 export function setSky(t: number, duration = 3.5): void {
   skyTween?.kill();
+  sky.goal = t;
   if (motion.reduced || duration === 0) {
     skyTween = gsap.to(sky, { t, duration: motion.reduced ? 0.6 : 0, ease: 'none' });
     return;

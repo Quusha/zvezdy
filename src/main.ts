@@ -19,7 +19,7 @@ import * as H from './heavens';
 import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
 import { hasVig, hideVig, initVig, poke, preload, showVig, sink, swirl, vigCenter } from './vig';
 import { hexLab, mixLab, skyMod } from './world/palette';
-import { startCharge, stopCharge, charging } from './play/charge';
+import { ACTIVITY, hasPlay, playing, preloadPlay, startPlay, stopPlay } from './play';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage');
@@ -251,7 +251,7 @@ function render(o: RenderOpts = {}): void {
 
   const camDur = o.boot ? 0 : 1.2;
   if (v !== 'q' || !hasVig(q.group)) hideVig();
-  if (v !== 'g') stopCharge();
+  if (v !== 'g') stopPlay();
   syncSkyMods(v === 'q' ? q.id : '');
   if (v === 'q' || v === 'g') {
     const same = o.from === 'q' && o.prevGroup === q.group;
@@ -260,7 +260,8 @@ function render(o: RenderOpts = {}): void {
       else H.camera(q.group, same ? 0 : camDur);
     }
     if (q.group + 1 < GROUPS.length) preload(q.group + 1);
-    setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
+    // перелёт в другой мир длится 2.5 с, одним движением камеры
+    setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 2.5);
   } else if (v === 'map') {
     H.camera('world', camDur);
     setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
@@ -679,8 +680,6 @@ function figureTitle(g: number): string {
   return 'Это ' + f.charAt(0).toLowerCase() + f.slice(1);
 }
 
-const ACTIVITY = ['Заряди облако и отпусти'];
-
 function showGroup(g: number, play: boolean, delay = 0): void {
   const last = g === 5;
   const firstTime = !place.done.includes(g);
@@ -689,7 +688,8 @@ function showGroup(g: number, play: boolean, delay = 0): void {
     savePlace();
   }
   const h = el('h2', {}, figureTitle(g));
-  const act = ACTIVITY[g] && !motion.reduced ? el('p', { class: 'act' }, ACTIVITY[g]) : null;
+  const act = hasPlay(g) ? el('p', { class: 'act' }, ACTIVITY[g]) : null;
+  if (act) preloadPlay(g);
   const nodes = [
     h,
     el('p', { class: 'lead' }, GROUPS[g].words),
@@ -702,7 +702,7 @@ function showGroup(g: number, play: boolean, delay = 0): void {
   if (!play) {
     H.paint(-1, place.done);
     show(nodes, h);
-    if (act) startCharge(g);
+    if (act) startPlay(g);
     return;
   }
   stage.replaceChildren(...nodes);
@@ -720,7 +720,7 @@ function showGroup(g: number, play: boolean, delay = 0): void {
   playScene(tl).then(() => {
     gsap.set(stage, { opacity: 1, y: 0 });
     H.live(g, false);
-    if (act && place.v === 'g') startCharge(g);
+    if (act && place.v === 'g') startPlay(g);
   });
 }
 
@@ -833,7 +833,7 @@ function showEnd(play: boolean): void {
 
 let taps: number[] = [];
 function sceneTap(e: MouseEvent): void {
-  if (charging()) return;
+  if (playing()) return;
   if (scene) return;
   const x = e.clientX, y = e.clientY;
   const what = worldTap(x, y);

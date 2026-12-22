@@ -7,15 +7,28 @@ import {
 } from 'three';
 import { motion, onFrame, quality, tilt } from '../motion';
 import { sky as skyState } from '../scene';
-import { labToRgb, paletteAt, skyMod, type Lab } from './palette';
+import { labToRgb, paletteAt, skyMod, worldAt, type Lab } from './palette';
 import { createSky } from './sky';
 import { createStorm } from './worlds/storm';
-import type { FrameCtx } from './types';
+import { createWinter } from './worlds/winter';
+import { createFeast } from './worlds/feast';
+import type { World } from './types';
+
+type Maker = (common: Record<string, { value: unknown }>) => World;
+const MAKERS: Maker[] = [createStorm, createWinter, createFeast];
+/** Миры, которых ещё нет, показывают набережную. */
+const makerFor = (i: number) => (MAKERS[i] ? i : 0);
+/** Перелёт между мирами, секунды. */
+const FLIGHT = 2.5;
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 ColorManagement.enabled = false;
 
 export interface Engine {
-  tap(x: number, y: number): 'bridge' | 'sky' | null;
+  tap(x: number, y: number): 'bridge' | 'yurt' | 'sky' | null;
   setFocus(r: { x: number; y: number; w: number; h: number } | null): void;
   setCalm(k: number): void;
   charge(x: number, y: number, k: number): void;
@@ -52,14 +65,34 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
 
   const sky = createSky(common);
   scene.add(sky.mesh);
-  const world = createStorm(common);
-  scene.add(world.group);
-
   let W = 0, H = 0, dpr = 1;
+  let focusR: { x: number; y: number; w: number; h: number } | null = null;
+
+  // живые миры: текущий и, во время перелёта, прежний
+  interface Live { w: World; idx: number; away: number }
+  function spawn(idx: number): Live {
+    const w = MAKERS[idx](common);
+    scene.add(w.group);
+    w.setTier(quality.tier);
+    if (W) w.resize(W, H);
+    w.setCalm(calm);
+    w.setFocus?.(focusR);
+    return { w, idx, away: 1 };
+  }
+  function drop(l: Live): void {
+    l.w.group.removeFromParent();
+    l.w.dispose();
+  }
+  let calm = 0;
+  let cur = spawn(makerFor(worldAt(skyState.goal)));
+  cur.away = 0;
+  let prev: Live | null = null;
+  let flight = 1;
+  let blend = 0;
+  const lives = () => (prev ? [prev, cur] : [cur]);
   let rt: WebGLRenderTarget | null = null;
   let bloom: Bloom | null = null;
   let bloomLoading = false;
-  let calm = 0;
   let wt = 12.3;
   let alive = true;
 
@@ -93,7 +126,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     const t = quality.tier;
     const cap = t >= 3 ? 2 : t === 2 ? 1.5 : 1;
     dpr = Math.min(devicePixelRatio || 1, cap);
-    world.setTier(t);
+    lives().forEach((l) => l.w.setTier(t));
     if (t >= 3) setupBloom();
     else if (bloom) {
       bloom.composer.dispose();
@@ -120,18 +153,18 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     common.uRes.value.set(W, H);
     if (rebuild) {
       sky.resize(W, H);
-      world.resize(W, H);
+      lives().forEach((l) => l.w.resize(W, H));
     }
     // отражение в воде: копия неба и берега в уменьшенном виде
-    if (quality.tier >= 2) {
+    if (quality.tier >= 2 && lives().some((l) => l.w.wantsRefl)) {
       const s = quality.tier >= 3 ? 0.5 : 0.35;
       if (!rt) rt = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
       rt.setSize(Math.max(1, Math.round(W * dpr * s)), Math.max(1, Math.round(H * dpr * s)));
-      world.setRefl(rt.texture);
+      lives().forEach((l) => l.w.setRefl?.(rt!.texture));
     } else {
       rt?.dispose();
       rt = null;
-      world.setRefl(null);
+      lives().forEach((l) => l.w.setRefl?.(null));
     }
     if (bloom) {
       bloom.composer.setPixelRatio(dpr);
@@ -140,6 +173,23 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
   }
 
   const setLab = (u: { value: Vector3 }, c: Lab) => u.value.set(c[0], c[1], c[2]);
+
+  // во время перелёта параметры неба перетекают, а не прыгают
+  const SKY_KEYS = ['uHorizon', 'uCloud', 'uRain', 'uSunA', 'uStars'] as const;
+  const sm: Record<string, number> = {};
+  const smSun = new Vector2();
+  let smInit = false;
+  function smoothSky(dt: number): void {
+    const a = smInit && blend > 0 ? 1 - Math.exp(-dt * 2.2) : 1;
+    for (const k of SKY_KEYS) {
+      const u = sky.u[k];
+      sm[k] = smInit ? sm[k] + (u.value - sm[k]) * a : u.value;
+      u.value = sm[k];
+    }
+    smSun.lerp(sky.u.uSun.value, smInit ? a : 1);
+    sky.u.uSun.value.copy(smSun);
+    smInit = true;
+  }
 
   function frame(_t: number, dt: number): void {
     if (!alive) return;
@@ -157,13 +207,35 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     common.uTime.value = wt;
     common.uCalm.value = calm;
     common.uIntro.value = skyState.intro;
-    const ctx: FrameCtx = {
-      t: wt, dt, pal, skyT: skyState.t, calm, tiltX: tilt.x, tiltY: tilt.y, rise: skyState.hills, sky,
-    };
-    world.frame(ctx);
+    // сменился мир: прежний уходит вниз, новый поднимается, небо перетекает
+    const want = makerFor(worldAt(skyState.goal));
+    if (want !== cur.idx) {
+      if (prev) drop(prev);
+      prev = cur;
+      cur = spawn(want);
+      flight = 0;
+      resize(true);
+    }
+    if (prev) {
+      flight = motion.reduced ? 1 : Math.min(1, flight + dt / FLIGHT);
+      // взгляд поднимается в небо и опускается на новое место одним движением
+      prev.away = smoothstep(0, 0.5, flight);
+      cur.away = 1 - smoothstep(0.22, 1, flight);
+      blend = 1.2;
+      if (flight >= 1) {
+        drop(prev);
+        prev = null;
+        cur.away = 0;
+        resize(true);
+      }
+    } else blend = Math.max(0, blend - dt);
+    for (const l of lives()) {
+      l.w.frame({ t: wt, dt, pal, skyT: skyState.t, calm, tiltX: tilt.x, tiltY: tilt.y, rise: skyState.hills, away: l.away, sky });
+    }
+    smoothSky(dt);
 
     if (rt) {
-      const hide = world.noReflect;
+      const hide = lives().flatMap((l) => l.w.noReflect);
       hide.forEach((o) => (o.visible = false));
       renderer.setRenderTarget(rt);
       renderer.render(scene, cam);
@@ -189,16 +261,17 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
   const off = onFrame(frame);
 
   return {
-    tap: (x, y) => world.tap(x, y),
+    tap: (x, y) => cur.w.tap(x, y),
     setFocus(r) {
       sky.u.uFocus.value = r ? new Vector4(r.x, r.y, r.w, r.h) : new Vector4();
-      world.setFocus?.(r);
+      focusR = r;
+      lives().forEach((l) => l.w.setFocus?.(r));
     },
-    charge: (x, y, k) => world.charge?.(x, y, k),
-    flash: (x, y, k) => world.flash?.(x, y, k),
+    charge: (x, y, k) => cur.w.charge?.(x, y, k),
+    flash: (x, y, k) => cur.w.flash?.(x, y, k),
     setCalm(k) {
       calm = k;
-      world.setCalm(k);
+      lives().forEach((l) => l.w.setCalm(k));
     },
     dispose() {
       alive = false;
@@ -206,7 +279,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
       canvas.removeEventListener('webglcontextlost', lost);
       const i = quality.tierChanged.indexOf(applyTier);
       if (i >= 0) quality.tierChanged.splice(i, 1);
-      world.dispose();
+      lives().forEach(drop);
       sky.dispose();
       rt?.dispose();
       bloom?.composer.dispose();
