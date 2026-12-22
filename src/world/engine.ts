@@ -1,0 +1,208 @@
+// Трёхмерное небо: рендерер three, ортокамера в CSS-пикселях, отражение в воде,
+// свечение на старшем уровне качества. Загружается отдельным куском после первого экрана.
+
+import {
+  ColorManagement, HalfFloatType, LinearSRGBColorSpace, OrthographicCamera, Scene, Vector2, Vector3, Vector4,
+  WebGLRenderTarget, WebGLRenderer,
+} from 'three';
+import { motion, onFrame, quality, tilt } from '../motion';
+import { sky as skyState } from '../scene';
+import { paletteAt, type Lab } from './palette';
+import { createSky } from './sky';
+import { createStorm } from './worlds/storm';
+import type { FrameCtx } from './types';
+
+ColorManagement.enabled = false;
+
+export interface Engine {
+  tap(x: number, y: number): 'bridge' | 'sky' | null;
+  setFocus(r: { x: number; y: number; w: number; h: number } | null): void;
+  setCalm(k: number): void;
+  dispose(): void;
+}
+
+type Bloom = { composer: { render(): void; setSize(w: number, h: number): void; setPixelRatio(r: number): void; dispose(): void }; pass: { strength: number } };
+
+export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void): Promise<Engine> {
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!renderer.capabilities.isWebGL2) throw new Error('webgl2');
+  renderer.outputColorSpace = LinearSRGBColorSpace;
+  renderer.setClearColor(0x0b1e4b, 1);
+
+  const scene = new Scene();
+  const cam = new OrthographicCamera(0, 1, 0, -1, -10, 10);
+  cam.position.z = 5;
+
+  const v3 = () => new Vector3();
+  const common = {
+    uTime: { value: 0 },
+    uCalm: { value: 0 },
+    uIntro: { value: 1 },
+    uFlash: { value: 0 },
+    uDpr: { value: 1 },
+    uRes: { value: new Vector2(1, 1) },
+    uTop: { value: v3() },
+    uMid: { value: v3() },
+    uTrans: { value: v3() },
+    uHor: { value: v3() },
+    uAccent: { value: v3() },
+  };
+
+  const sky = createSky(common);
+  scene.add(sky.mesh);
+  const world = createStorm(common);
+  scene.add(world.group);
+
+  let W = 0, H = 0, dpr = 1;
+  let rt: WebGLRenderTarget | null = null;
+  let bloom: Bloom | null = null;
+  let bloomLoading = false;
+  let calm = 0;
+  let wt = 12.3;
+  let alive = true;
+
+  async function setupBloom(): Promise<void> {
+    if (bloom || bloomLoading) return;
+    bloomLoading = true;
+    try {
+      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+        import('three/examples/jsm/postprocessing/EffectComposer.js'),
+        import('three/examples/jsm/postprocessing/RenderPass.js'),
+        import('three/examples/jsm/postprocessing/UnrealBloomPass.js'),
+        import('three/examples/jsm/postprocessing/OutputPass.js'),
+      ]);
+      if (!alive || quality.tier < 3) return;
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, cam));
+      const pass = new UnrealBloomPass(new Vector2(W, H), 0.45, 0.4, 0.88);
+      composer.addPass(pass);
+      composer.addPass(new OutputPass());
+      composer.setPixelRatio(dpr);
+      composer.setSize(W, H);
+      bloom = { composer, pass };
+    } catch {
+      // без свечения тоже красиво
+    } finally {
+      bloomLoading = false;
+    }
+  }
+
+  function applyTier(): void {
+    const t = quality.tier;
+    const cap = t >= 3 ? 2 : t === 2 ? 1.5 : 1;
+    dpr = Math.min(devicePixelRatio || 1, cap);
+    world.setTier(t);
+    if (t >= 3) setupBloom();
+    else if (bloom) {
+      bloom.composer.dispose();
+      bloom = null;
+    }
+    resize(true);
+  }
+
+  function resize(force = false): void {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (!force && w === W && h === H) return;
+    const rebuild = w !== W || h !== H;
+    W = w;
+    H = h;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(W, H, false);
+    cam.left = 0;
+    cam.right = W;
+    cam.top = 0;
+    cam.bottom = -H;
+    cam.updateProjectionMatrix();
+    common.uDpr.value = dpr;
+    common.uRes.value.set(W, H);
+    if (rebuild) {
+      sky.resize(W, H);
+      world.resize(W, H);
+    }
+    // отражение в воде: копия неба и берега в уменьшенном виде
+    if (quality.tier >= 2) {
+      const s = quality.tier >= 3 ? 0.5 : 0.35;
+      if (!rt) rt = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+      rt.setSize(Math.max(1, Math.round(W * dpr * s)), Math.max(1, Math.round(H * dpr * s)));
+      world.setRefl(rt.texture);
+    } else {
+      rt?.dispose();
+      rt = null;
+      world.setRefl(null);
+    }
+    if (bloom) {
+      bloom.composer.setPixelRatio(dpr);
+      bloom.composer.setSize(W, H);
+    }
+  }
+
+  const setLab = (u: { value: Vector3 }, c: Lab) => u.value.set(c[0], c[1], c[2]);
+
+  function frame(_t: number, dt: number): void {
+    if (!alive) return;
+    if (!motion.reduced) wt += dt * (1 - 0.75 * calm);
+    resize();
+    const pal = paletteAt(skyState.t);
+    setLab(common.uTop, pal.top);
+    setLab(common.uMid, pal.mid);
+    setLab(common.uTrans, pal.trans);
+    setLab(common.uHor, pal.hor);
+    setLab(common.uAccent, pal.accent);
+    common.uTime.value = wt;
+    common.uCalm.value = calm;
+    common.uIntro.value = skyState.intro;
+    const ctx: FrameCtx = {
+      t: wt, dt, pal, skyT: skyState.t, calm, tiltX: tilt.x, tiltY: tilt.y, rise: skyState.hills, sky,
+    };
+    world.frame(ctx);
+
+    if (rt) {
+      const hide = world.noReflect;
+      hide.forEach((o) => (o.visible = false));
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, cam);
+      renderer.setRenderTarget(null);
+      hide.forEach((o) => (o.visible = true));
+    }
+    if (bloom && quality.tier >= 3) {
+      bloom.pass.strength = 0.45 * (1 - 0.5 * calm);
+      bloom.composer.render();
+    } else renderer.render(scene, cam);
+  }
+
+  const lost = (e: Event) => {
+    e.preventDefault();
+    onLost();
+  };
+  canvas.addEventListener('webglcontextlost', lost);
+  quality.tierChanged.push(applyTier);
+  applyTier();
+  // компиляция шейдеров: первые кадры медленные, замер их не учитывает
+  quality.grace = performance.now() + 3500;
+  renderer.compile(scene, cam);
+  const off = onFrame(frame);
+
+  return {
+    tap: (x, y) => world.tap(x, y),
+    setFocus(r) {
+      sky.u.uFocus.value = r ? new Vector4(r.x, r.y, r.w, r.h) : new Vector4();
+    },
+    setCalm(k) {
+      calm = k;
+      world.setCalm(k);
+    },
+    dispose() {
+      alive = false;
+      off();
+      canvas.removeEventListener('webglcontextlost', lost);
+      const i = quality.tierChanged.indexOf(applyTier);
+      if (i >= 0) quality.tierChanged.splice(i, 1);
+      world.dispose();
+      sky.dispose();
+      rt?.dispose();
+      bloom?.composer.dispose();
+      renderer.dispose();
+    },
+  };
+}

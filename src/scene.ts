@@ -4,6 +4,21 @@
 
 import gsap from 'gsap';
 import { clamp, motion, onFrame, pointer, quality, rand, tilt } from './motion';
+import { labToRgb, mixLab, paletteAt, type Lab } from './world/palette';
+
+const lab255 = (c: Lab, l = 1): RGB => labToRgb([c[0] * l, c[1], c[2]]).map((v) => v * 255) as RGB;
+
+/** Пока работает трёхмерное небо, эта сцена не рисуется. */
+let paused = false;
+export function pauseScene(on: boolean): void {
+  paused = on;
+}
+let focus: { x: number; y: number; w: number; h: number } | null = null;
+/** Область созвездия: звёзды и снег рядом с ней тусклее вдвое. */
+export function setSceneFocus(r: { x: number; y: number; w: number; h: number } | null): void {
+  focus = r;
+}
+const nearFocus = (x: number, y: number) => !!focus && x > focus.x - 40 && x < focus.x + focus.w + 40 && y > focus.y - 40 && y < focus.y + focus.h + 40;
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -339,8 +354,17 @@ function moonPos(p: Pal, tx: number): { x: number; y: number; r: number } {
 }
 
 function draw(t: number, dt: number): void {
-  if (!W) return;
+  if (!W || paused) return;
   const p = palAt(sky.t);
+  // цвета неба и берегов из палитр миров (OKLab), остальное из старой шкалы
+  const np = paletteAt(sky.t);
+  p.top = lab255(np.top);
+  p.mid = lab255(np.mid);
+  p.hor = lab255(np.hor);
+  const trans = lab255(np.trans);
+  p.far = lab255(mixLab(np.mid, np.trans, 0.35), 0.66);
+  p.hill = lab255(mixLab(np.top, np.mid, 0.5), 0.6);
+  p.near = lab255(mixLab(np.top, np.mid, 0.3), 0.5);
   const tx = tilt.x, ty = tilt.y;
   const still = motion.reduced;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -351,7 +375,8 @@ function draw(t: number, dt: number): void {
   // небо
   const gr = ctx.createLinearGradient(0, 0, 0, horizon);
   gr.addColorStop(0, css(p.top));
-  gr.addColorStop(0.58, css(p.mid));
+  gr.addColorStop(0.4, css(p.mid));
+  gr.addColorStop(0.74, css(trans));
   gr.addColorStop(1, css(p.hor));
   ctx.fillStyle = gr;
   ctx.fillRect(0, 0, W, H);
@@ -395,8 +420,8 @@ function draw(t: number, dt: number): void {
       if (reveal <= 0) continue;
       const tw = still ? 0.8 : 0.55 + 0.45 * Math.sin(t * s.sp + s.ph) * Math.sin(t * s.sp * 0.37 + s.ph * 2);
       const fade = clamp((horizon - s.y) / (H * 0.18));
-      let a = s.a * tw * sa * reveal * fade;
       const x = s.x + tx * 3, y = s.y + ty * 1.5;
+      let a = s.a * tw * sa * reveal * fade * (nearFocus(x, y) ? 0.5 : 1);
       // звёзды рядом с курсором разгораются
       const pd = Math.hypot(pointer.x - x, pointer.y - y);
       if (pd < 90) a = Math.min(1, a + (1 - pd / 90) * 0.6 * sa);
@@ -854,7 +879,7 @@ function drawSnow(dt: number, t: number): void {
       if (f.y > H + 10 || f.x < -50 || f.x > W + 50) Object.assign(f, newFlake(false));
     }
     const r = f.r * 2.2;
-    ctx.globalAlpha = 0.35 + f.d * 0.55;
+    ctx.globalAlpha = (0.35 + f.d * 0.55) * (nearFocus(f.x, f.y) ? 0.5 : 1);
     ctx.drawImage(flakeSprite, f.x - r, f.y - r, r * 2, r * 2);
   }
   ctx.globalAlpha = 1;

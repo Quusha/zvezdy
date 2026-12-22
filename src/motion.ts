@@ -4,8 +4,30 @@ const mq = matchMedia('(prefers-reduced-motion: reduce)');
 export const motion = { reduced: mq.matches };
 mq.addEventListener?.('change', () => (motion.reduced = mq.matches));
 
-/** 1 = полное качество; при просадке кадров падает до 0.5, затем до 0.3. */
-export const quality = { level: 1, changed: [] as (() => void)[] };
+/**
+ * level: качество запасной canvas-сцены, 1 = полное, при просадке 0.5, затем 0.3.
+ * tier: уровень трёхмерного неба. 3 всё и свечение, 2 телефон без свечения,
+ * 1 после просадки ниже 45 кадров, 0 запасная canvas-сцена.
+ */
+export const quality = {
+  level: 1,
+  changed: [] as (() => void)[],
+  tier: matchMedia('(pointer: coarse)').matches || innerWidth < 700 ? 2 : 3,
+  tierChanged: [] as (() => void)[],
+  /** до этого времени (performance.now) замер не понижает tier: идёт компиляция шейдеров */
+  grace: 0,
+  fps: 60,
+};
+document.documentElement.dataset.tier = String(quality.tier);
+
+export function setTier(t: number): void {
+  if (t === quality.tier) return;
+  quality.tier = t;
+  document.documentElement.dataset.tier = String(t);
+  quality.tierChanged.forEach((f) => f());
+}
+
+let slowTier = 0;
 
 type Frame = (t: number, dt: number) => void;
 const frames = new Set<Frame>();
@@ -33,8 +55,17 @@ function tick(now: number) {
     const fps = (winFrames * 1000) / (now - winStart);
     winStart = now;
     winFrames = 0;
+    quality.fps = fps;
     if (fps < 45) slowWindows++;
     else slowWindows = 0;
+    if (quality.tier > 1 && now > quality.grace) {
+      const limit = quality.tier === 3 ? 52 : 43;
+      slowTier = fps < limit ? slowTier + 1 : 0;
+      if (slowTier >= 2) {
+        slowTier = 0;
+        setTier(quality.tier - 1);
+      }
+    }
     if (slowWindows >= 2 && quality.level > 0.3) {
       quality.level = quality.level > 0.6 ? 0.5 : 0.3;
       slowWindows = 0;

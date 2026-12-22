@@ -1,0 +1,34 @@
+import type { Group, Object3D } from 'three';
+import type { Pal } from './palette';
+import type { Sky } from './sky';
+
+/** Что мир получает от движка каждый кадр. */
+export interface FrameCtx {
+  t: number;
+  dt: number;
+  pal: Pal;
+  /** шкала sky.t из scene.ts: 0 заставка, 1..5 миры, 6 рассвет */
+  skyT: number;
+  calm: number;
+  tiltX: number;
+  tiltY: number;
+  /** 0..1, холмы поднимаются при первом входе */
+  rise: number;
+  sky: Sky;
+}
+
+export interface World {
+  group: Group;
+  /** что скрыть при отрисовке отражения в воде */
+  noReflect: Object3D[];
+  enter(from: number | null): gsap.core.Timeline;
+  leave(): gsap.core.Timeline;
+  frame(c: FrameCtx): void;
+  /** 0 = полная жизнь, 1 = она пишет, фон успокоился */
+  setCalm(k: number): void;
+  /** что под пальцем; null, если мир касание не обработал */
+  tap(x: number, y: number): 'bridge' | 'sky' | null;
+  resize(w: number, h: number): void;
+  setTier(t: number): void;
+  dispose(): void;
+}

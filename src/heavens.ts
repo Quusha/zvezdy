@@ -20,6 +20,8 @@ const lives: SVGGElement[] = [];
 const arts: SVGGElement[] = [];
 const labels: SVGTextElement[] = [];
 const stars: { g: SVGGElement; core: SVGCircleElement; halo: SVGCircleElement; flare: SVGCircleElement }[] = [];
+/** Лучи звезды: четыре длинных и четыре коротких. */
+const RAYS = 'M0 -12 L0.9 -1.2 L12 0 L0.9 1.2 L0 12 L-0.9 1.2 L-12 0 L-0.9 -1.2 Z M5 -5 L0.8 0 L5 5 L0 0.8 L-5 5 L-0.8 0 L-5 -5 L0 -0.8 Z';
 const edges: { line: SVGLineElement; a: number; b: number; group: number }[] = [];
 const linkLines: SVGLineElement[] = [];
 const liveTl: (gsap.core.Timeline | null)[] = [null, null, null, null, null, null];
@@ -113,11 +115,14 @@ export function initHeavens(root: SVGSVGElement, onPick: (g: number) => void): v
     }
 
     grp.points.forEach(([x, y]) => {
-      const g = el('g', { transform: `translate(${x} ${y})` }, live);
+      const g = el('g', { transform: `translate(${x} ${y})`, class: 'st' }, live);
+      g.style.setProperty('--d', `${(-Math.random() * 4).toFixed(2)}s`);
       const sz = el('g', { class: 'sz' }, g);
-      const halo = el('circle', { r: 12, class: 'halo' }, sz);
+      const halo = el('circle', { r: 13, class: 'halo' }, sz);
+      el('path', { d: RAYS, class: 'rays' }, sz);
+      el('circle', { r: 3.6, class: 'ring' }, sz);
       const flare = el('circle', { r: 14, class: 'flare' }, sz);
-      const core = el('circle', { r: 3.1, class: 'core' }, sz);
+      const core = el('circle', { r: 3.4, class: 'core' }, sz);
       gsap.set(flare, { opacity: 0, transformOrigin: '50% 50%' });
       gsap.set(core, { transformOrigin: '50% 50%' });
       stars.push({ g, core, halo, flare });
@@ -208,7 +213,9 @@ export function paint(current = -1, complete: number[] = []): void {
     const s = stars[i];
     const lit = isLit(q);
     gsap.killTweensOf(s.core);
-    gsap.set(s.core, { opacity: lit ? 1 : 0.5, scale: lit ? 1 : 0.7 });
+    gsap.set(s.core, { opacity: lit ? 1 : 0, scale: lit ? 1 : 0.7 });
+    s.g.classList.toggle('lit', lit);
+    s.g.classList.toggle('now', i === current);
     s.halo.classList.toggle('on', lit);
     s.halo.classList.toggle('now', i === current);
   });
@@ -230,7 +237,10 @@ export function paint(current = -1, complete: number[] = []): void {
 }
 
 export function setCurrent(i: number): void {
-  stars.forEach((s, k) => s.halo.classList.toggle('now', k === i));
+  stars.forEach((s, k) => {
+    s.halo.classList.toggle('now', k === i);
+    s.g.classList.toggle('now', k === i);
+  });
 }
 
 /** Центр звезды на экране. */
@@ -245,6 +255,8 @@ export function ignite(i: number): void {
   const s = stars[i];
   s.halo.classList.remove('now');
   s.halo.classList.add('on');
+  s.g.classList.remove('now');
+  s.g.classList.add('lit');
   gsap.killTweensOf(s.core);
   if (motion.reduced) {
     gsap.to(s.core, { opacity: 1, scale: 1, duration: 0.3 });
@@ -270,7 +282,8 @@ export function dim(i: number): void {
   const q = QUESTIONS[i];
   const s = stars[i];
   s.halo.classList.remove('now', 'on');
-  gsap.to(s.core, { opacity: 0.5, scale: 0.7, duration: 0.2 });
+  s.g.classList.remove('lit', 'now');
+  gsap.to(s.core, { opacity: 0, scale: 0.7, duration: 0.2 });
   edges
     .filter((e) => e.group === q.group && (e.a === q.star || e.b === q.star))
     .forEach((e) => gsap.to(e.line, { scaleX: 0, duration: 0.2 }));

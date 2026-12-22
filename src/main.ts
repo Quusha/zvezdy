@@ -12,7 +12,8 @@ import {
 } from './store';
 import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
 import { clamp, motion, startLoop } from './motion';
-import { initScene, setSky, sky, colorWave, shootingStar, sceneHit, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
+import { initScene, setSky, sky, colorWave, shootingStar, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
+import { setFocusRect, startWorld, worldTap } from './world';
 import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
 import * as H from './heavens';
 import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
@@ -74,10 +75,15 @@ addEventListener('keydown', (e) => {
 const SLOT_SMALL = '';
 const SLOT_BIG = 'clamp(300px, 52dvh, 560px)';
 
+const mainEl = $('main');
+
 function layout(big: boolean): void {
   document.documentElement.style.setProperty('--slot', big ? SLOT_BIG : SLOT_SMALL || null);
   if (!big) document.documentElement.style.removeProperty('--slot');
+  // от 900 px: созвездие и сценка слева, панель справа
+  mainEl.classList.toggle('split', place.v === 'q' || place.v === 'g');
   const r = slot.getBoundingClientRect();
+  setFocusRect(place.v === 'start' ? null : { x: r.left, y: r.top, w: r.width, h: r.height });
   const top = r.top + scrollY;
   wrap.style.height = Math.ceil(top + r.height + 36) + 'px';
   const vw = document.documentElement.clientWidth;
@@ -456,7 +462,7 @@ function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void): HTMLElemen
     `<svg class="moon" viewBox="0 0 30 30"><defs><clipPath id="mclip"><circle cx="15" cy="15" r="12"/></clipPath>` +
     `<radialGradient id="mglow"><stop offset="0" stop-color="#fff3ea" stop-opacity=".5"/><stop offset="1" stop-color="#fff3ea" stop-opacity="0"/></radialGradient></defs>` +
     `<circle cx="15" cy="15" r="15" fill="url(#mglow)"/><circle cx="15" cy="15" r="12" fill="#fff1e2"/>` +
-    `<circle class="shade" cx="25" cy="13" r="12" fill="#0c3a44" clip-path="url(#mclip)"/></svg>`;
+    `<circle class="shade" cx="25" cy="13" r="12" fill="#1a1d4a" clip-path="url(#mclip)"/></svg>`;
   void NS;
   const moon = arc.querySelector('.moon') as SVGSVGElement;
   const shade = arc.querySelector('.shade') as SVGCircleElement;
@@ -583,13 +589,17 @@ function showGroup(g: number, play: boolean): void {
   }
   stage.replaceChildren(...nodes);
   gsap.set(nodes, { opacity: 0 });
+  // пустая панель не висит на экране, пока собирается созвездие
+  gsap.set(stage, { opacity: 0, y: 14 });
   const tl = gsap.timeline();
   tl.add(H.completeScene(g), 0);
   tl.add(() => dombra(g), 0.15);
+  tl.to(stage, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 1.05);
   tl.set(nodes, { opacity: 1 }, 1.2);
   tl.add(reveal(nodes.filter((n) => n !== h), h), 1.2);
   playScene(tl).then(() => {
     gsap.set(nodes, { opacity: 1 });
+    gsap.set(stage, { opacity: 1, y: 0 });
     H.live(g, false);
   });
 }
@@ -677,8 +687,10 @@ function showEnd(play: boolean): void {
   }
   stage.replaceChildren(...nodes);
   gsap.set(nodes, { opacity: 0 });
+  gsap.set(stage, { opacity: 0, y: 14 });
   scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
   const tl = gsap.timeline();
+  tl.to(stage, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 3.4);
   tl.add(() => setSky(SKY_DAWN, 4.2), 0);
   tl.add(() => { H.camera('world', 1.2); }, 0);
   tl.add(H.finale(), 0);
@@ -689,6 +701,7 @@ function showEnd(play: boolean): void {
   tl.to({}, { duration: 2 }, 4);
   playScene(tl, true).then(() => {
     gsap.set(nodes, { opacity: 1 });
+    gsap.set(stage, { opacity: 1, y: 0 });
     gsap.killTweensOf(sky, 't');
     if (scene == null && sky.t < SKY_DAWN) setSky(SKY_DAWN, 1.2);
     H.showLinks();
@@ -701,7 +714,7 @@ let taps: number[] = [];
 function sceneTap(e: MouseEvent): void {
   if (scene) return;
   const x = e.clientX, y = e.clientY;
-  const what = sceneHit(x, y);
+  const what = worldTap(x, y);
   if (what === 'yurt') {
     hearthGlow();
     hearth();
@@ -729,6 +742,18 @@ function sceneTap(e: MouseEvent): void {
 addEventListener('pointerdown', (e) => {
   const b = (e.target as HTMLElement).closest?.('button');
   if (b && !b.classList.contains('quiet') && !b.closest('.opts,.tags,.cols,.picklist')) ring(e.clientX, e.clientY, 30);
+}, { passive: true });
+
+// свет мира на кромке панели идёт за пальцем
+let lxRaf = 0;
+addEventListener('pointermove', (e) => {
+  if (lxRaf) return;
+  lxRaf = requestAnimationFrame(() => {
+    lxRaf = 0;
+    const r = stage.getBoundingClientRect();
+    if (!r.width) return;
+    stage.style.setProperty('--lx', `${clamp((e.clientX - r.left) / r.width, 0, 1) * 100}%`);
+  });
 }, { passive: true });
 
 // ---------- клавиатура на телефоне ----------
@@ -766,6 +791,8 @@ function gate(): void {
 function boot(): void {
   initScene($('scene') as HTMLCanvasElement);
   $('scene').addEventListener('click', sceneTap);
+  $('world').addEventListener('click', sceneTap);
+  startWorld($('world') as HTMLCanvasElement);
   initFx($('fx') as HTMLCanvasElement);
   H.initHeavens(svg, pickGroup);
   document.body.append(el('div', { class: 'skip-tip', 'aria-hidden': 'true' }, 'Коснись, чтобы пропустить'));
@@ -782,6 +809,15 @@ function boot(): void {
     gate();
   });
   startSync();
+
+  // быстрые переходы для проверки: ?q=17, ?world=5, ?end=1; в сборку не попадают
+  if (import.meta.env.DEV) {
+    const sp = new URLSearchParams(location.search);
+    const q = Number(sp.get('q')), w = Number(sp.get('world'));
+    if (q >= 1 && q <= 42) Object.assign(place, { v: 'q', i: q - 1, max: Math.max(place.max, q - 1) });
+    if (w >= 1 && w <= 6) Object.assign(place, { v: 'q', i: (w - 1) * 7, max: Math.max(place.max, (w - 1) * 7) });
+    if (sp.has('end')) Object.assign(place, { v: 'end', i: 41, max: 41 });
+  }
 
   if (place.v === 'start') {
     layout(false);
