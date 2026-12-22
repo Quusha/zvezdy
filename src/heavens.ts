@@ -25,7 +25,9 @@ const RAYS = 'M0 -12 L0.9 -1.2 L12 0 L0.9 1.2 L0 12 L-0.9 1.2 L-12 0 L-0.9 -1.2 
 const edges: { line: SVGLineElement; a: number; b: number; group: number }[] = [];
 const linkLines: SVGLineElement[] = [];
 const liveTl: (gsap.core.Timeline | null)[] = [null, null, null, null, null, null];
-const camState = { x: 0, y: 0, s: 1 };
+const camState = { x: 0, y: 0, s: 1, m: 1 };
+let camOpt: CamOpt = {};
+export interface CamOpt { others?: number; m?: number }
 let focus: number | 'world' = 'world';
 let labelsOn = true;
 let picker: ((g: number) => void) | null = null;
@@ -178,15 +180,22 @@ function target(box: { x: number; y: number; w: number; h: number }, maxScale: n
 function applyCam(): void {
   cam.setAttribute('transform', `translate(${camState.x.toFixed(2)} ${camState.y.toFixed(2)}) scale(${camState.s.toFixed(4)})`);
   svg.style.setProperty('--k', String(1 / camState.s));
+  svg.style.setProperty('--m', camState.m.toFixed(3));
 }
 
-export function camera(to: number | 'world', duration = 1.2, showLabels = to === 'world'): Promise<void> {
+/**
+ * Камера на созвездие или на всё небо.
+ * others: яркость остальных созвездий; m: размер звёзд (в шапке они мельче).
+ */
+export function camera(to: number | 'world', duration = 1.2, showLabels = to === 'world', opt: CamOpt = {}): Promise<void> {
   focus = to;
   labelsOn = showLabels;
+  camOpt = opt;
   const box = to === 'world' ? WORLD : { x: POS[to][0] - 6, y: POS[to][1] - 8, w: 112, h: 100 };
-  const t = target(box, to === 'world' ? 2.2 : 3.4);
+  const t = { ...target(box, to === 'world' ? 2.2 : 3.4), m: opt.m ?? 1 };
+  svg.classList.toggle('mini', (opt.m ?? 1) < 0.7);
   cons.forEach((c, gi) => {
-    const o = to === 'world' || gi === to ? 1 : 0.18;
+    const o = to === 'world' || gi === to ? 1 : opt.others ?? 0.18;
     gsap.to(c, { opacity: o, duration: duration ? Math.max(0.3, duration * 0.8) : 0 });
   });
   labels.forEach((l) => gsap.to(l, { opacity: showLabels ? 1 : 0, duration: duration ? 0.4 : 0 }));
@@ -197,21 +206,28 @@ export function camera(to: number | 'world', duration = 1.2, showLabels = to ===
     return Promise.resolve();
   }
   return new Promise((res) => {
-    gsap.to(camState, { ...t, duration, ease: 'power3.inOut', onUpdate: applyCam, onComplete: () => res() });
+    gsap.to(camState, { ...t, duration, ease: opt.m != null ? 'expo.inOut' : 'power3.inOut', onUpdate: applyCam, onComplete: () => res() });
   });
 }
 
 export function refit(): void {
-  camera(focus, 0, labelsOn);
+  camera(focus, 0, labelsOn, camOpt);
 }
 
 // ---------- звёзды ----------
+
+/** Звёзды, к которым ещё летит искра: горят только после её прилёта. */
+const held = new Set<number>();
+const litNow = (i: number) => isLit(i) && !held.has(i);
+export function hold(i: number): void {
+  held.add(i);
+}
 
 /** Тихо привести все звёзды и линии к текущим ответам. */
 export function paint(current = -1, complete: number[] = []): void {
   QUESTIONS.forEach((q, i) => {
     const s = stars[i];
-    const lit = isLit(q);
+    const lit = litNow(i);
     gsap.killTweensOf(s.core);
     gsap.set(s.core, { opacity: lit ? 1 : 0, scale: lit ? 1 : 0.7 });
     s.g.classList.toggle('lit', lit);
@@ -220,7 +236,7 @@ export function paint(current = -1, complete: number[] = []): void {
     s.halo.classList.toggle('now', i === current);
   });
   edges.forEach((e) => {
-    const both = isLit(e.group * 7 + e.a) && isLit(e.group * 7 + e.b);
+    const both = litNow(e.group * 7 + e.a) && litNow(e.group * 7 + e.b);
     const ghost = !both && complete.includes(e.group);
     gsap.killTweensOf(e.line);
     gsap.set(e.line, { scaleX: both || ghost ? 1 : 0, opacity: both ? 1 : ghost ? 0.3 : 1 });
@@ -250,7 +266,8 @@ export function starPoint(i: number): { x: number; y: number } {
 }
 
 /** Звезда загорается: вспышка, затем линии к уже горящим соседям. */
-export function ignite(i: number): void {
+export function ignite(i: number, strong = false): void {
+  held.delete(i);
   const q = QUESTIONS[i];
   const s = stars[i];
   s.halo.classList.remove('now');
@@ -262,14 +279,14 @@ export function ignite(i: number): void {
     gsap.to(s.core, { opacity: 1, scale: 1, duration: 0.3 });
   } else {
     gsap.timeline()
-      .to(s.core, { opacity: 1, scale: 2, duration: 0.12, ease: 'power2.out' })
+      .to(s.core, { opacity: 1, scale: strong ? 3 : 2, duration: 0.12, ease: 'power2.out' })
       .to(s.core, { scale: 1, duration: 0.5, ease: 'elastic.out(1, 0.45)' });
-    gsap.fromTo(s.flare, { opacity: 0.9, scale: 0.3 }, { opacity: 0, scale: 1.6, duration: 0.6, ease: 'power2.out' });
+    gsap.fromTo(s.flare, { opacity: 0.9, scale: 0.3 }, { opacity: 0, scale: strong ? 2.6 : 1.6, duration: strong ? 0.9 : 0.6, ease: 'power2.out' });
   }
   edges
     .filter((e) => e.group === q.group && (e.a === q.star || e.b === q.star))
     .forEach((e) => {
-      if (!isLit(q.group * 7 + e.a) || !isLit(q.group * 7 + e.b)) return;
+      if (!litNow(q.group * 7 + e.a) || !litNow(q.group * 7 + e.b)) return;
       // линия прочерчивается от только что зажжённой звезды
       const fromStart = e.a === q.star;
       gsap.set(e.line, { transformOrigin: fromStart ? '0% 50%' : '100% 50%', opacity: 1 });
@@ -279,6 +296,7 @@ export function ignite(i: number): void {
 
 /** Пропуск или стёртый ответ: звезда тихо гаснет, линии к ней убираются. */
 export function dim(i: number): void {
+  held.delete(i);
   const q = QUESTIONS[i];
   const s = stars[i];
   s.halo.classList.remove('now', 'on');

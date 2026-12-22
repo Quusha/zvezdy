@@ -7,7 +7,7 @@ import { Builder, lightMaterial, lights, shade, type LightSpec } from '../geo';
 import { FILL_FRAG, PAVE_FRAG, VERT, WATER_FRAG } from '../glsl';
 import { createParticles } from '../particles';
 import { createBolt } from '../bolt';
-import { mixLab, labToRgb, type Lab } from '../palette';
+import { mixLab, labToRgb, skyMod, type Lab } from '../palette';
 import type { FrameCtx, World } from '../types';
 import { bridgeLights, sky as skyState } from '../../scene';
 import { clamp, motion, rand } from '../../motion';
@@ -91,6 +91,8 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
   let nextStrike = 0;
   let lastFlash = 0;
   const own = { flash: 0 };
+  const ch = { x: 0, y: 0, k: 0 };
+  let focus: { x: number; y: number; w: number; h: number } | null = null;
   const flashAt = { x: 0, y: 0 };
   let tier = 3;
 
@@ -306,9 +308,12 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
   function strike(sheet: boolean, toBridge = false): void {
     if (toBridge) {
       const px = b0 + (b1 - b0) * 0.8 + bridge.position.x;
-      flashAt.x = px;
-      flashAt.y = hz * 0.28;
-      bolt.strike([px + rand(-40, 40), hz * 0.22], [px, deck - ph - 3 - bridge.position.y], 2.6);
+      // молния сходит с созвездия прямо в пилон моста
+      const sx = focus && focus.w > 0 ? clamp(focus.x + focus.w / 2, px - W * 0.3, px + W * 0.3) : px + rand(-40, 40);
+      const sy = focus && focus.w > 0 ? Math.min(focus.y + focus.h * 0.8, hz * 0.6) : hz * 0.22;
+      flashAt.x = sx;
+      flashAt.y = sy;
+      bolt.strike([sx, sy], [px, deck - ph - 3 - bridge.position.y], 2.6);
       return;
     }
     const x = rand(0.45, 0.97) * W;
@@ -345,6 +350,25 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
       W = w;
       H = h;
       build();
+    },
+    setFocus(r: { x: number; y: number; w: number; h: number } | null) {
+      focus = r;
+    },
+    charge(x: number, y: number, k: number) {
+      ch.x = x;
+      ch.y = y;
+      ch.k = k;
+    },
+    flash(x: number, y: number, k: number) {
+      flashAt.x = x;
+      flashAt.y = y;
+      gsap.killTweensOf(own);
+      gsap.timeline()
+        .set(own, { flash: 0 })
+        .to(own, { flash: k, duration: 0.05 })
+        .to(own, { flash: 0.25 * k, duration: 0.08 })
+        .to(own, { flash: 0.85 * k, duration: 0.05 })
+        .to(own, { flash: 0, duration: 0.6, ease: 'power2.out' });
     },
     tap(x: number, y: number) {
       const ox = bridge.position.x, oy = -bridge.position.y;
@@ -401,9 +425,14 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
       const storm = 1 - smooth(1.15, 2.1, T);
       s.uCloud.value = Math.max(storm, 0.3 + 0.2 * smooth(5, 6, T)) * (1 - 0.35 * calm);
       s.uRain.value = storm;
-      s.uSunA.value = T <= 1 ? 1 : T < 5 ? 1 - smooth(1, 1.8, T) : smooth(5.2, 6, T);
-      s.uSun.value.set(W * 0.8 + c.tiltX * 3, hz - rise - H * 0.016);
-      s.uStars.value = (0.7 + 0.3 * smooth(1, 3, T)) * (1 - 0.65 * smooth(5.2, 6, T));
+      // шкала q02 двигает солнце: к рассвету выше, к полуночи под горизонт
+      const dk = skyMod.dayK, dd = skyMod.day;
+      const sunA = T <= 1 ? 1 : T < 5 ? 1 - smooth(1, 1.8, T) : smooth(5.2, 6, T);
+      s.uSunA.value = sunA * (1 - dk * smooth(0.5, 0.8, dd)) + dk * (1 - smooth(0.2, 0.55, dd)) * (1 - sunA);
+      const lift = dk * (0.5 - dd) * 0.22;
+      s.uSun.value.set(W * 0.8 + c.tiltX * 3, hz - rise - H * (0.016 + Math.max(lift, -0.03)));
+      s.uStars.value = (0.7 + 0.3 * smooth(1, 3, T)) * (1 - 0.65 * smooth(5.2, 6, T)) * (1 + dk * (dd - 0.5) * 1.2);
+      s.uCloud.value *= 1 - dk * Math.abs(dd - 0.5) * 0.9;
 
       // далёкие молнии, пока гроза; во время письма их нет
       if (!still && storm > 0.5 && calm < 0.3 && tier > 0) {
@@ -420,8 +449,11 @@ export function createStorm(common: Record<string, { value: unknown }>): World &
       }
       lastFlash = skyState.flash;
       const fl = Math.max(own.flash, skyState.flash);
-      common.uFlash.value = fl;
-      s.uFlashPos.value.set(flashAt.x, flashAt.y);
+      // облако под пальцем светится изнутри
+      const glowK = ch.k * 0.4 * (0.85 + 0.15 * Math.sin(c.t * 23));
+      if (ch.k > 0.01 && fl < 0.05) s.uFlashPos.value.set(ch.x, ch.y);
+      else s.uFlashPos.value.set(flashAt.x, flashAt.y);
+      common.uFlash.value = Math.max(fl, glowK);
       bolt.mat.uniforms.uA.value = fl;
       bolt.mesh.visible = fl > 0.02;
     },

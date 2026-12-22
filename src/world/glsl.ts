@@ -51,8 +51,9 @@ export const SKY_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vPos;
 uniform vec2 uRes;
-uniform float uTime, uCalm, uIntro, uFlash, uHorizon, uStars, uCloud, uSunA, uRain;
+uniform float uTime, uCalm, uIntro, uFlash, uHorizon, uStars, uCloud, uSunA, uRain, uTintA;
 uniform vec2 uFlashPos, uSun;
+uniform vec3 uTint;
 uniform vec3 uTop, uMid, uTrans, uHor, uAccent;
 uniform vec4 uFocus;
 ${NOISE}
@@ -118,6 +119,18 @@ void main() {
     float where = smoothstep(0.5, 0.72, fbm3(vec2(q.x * 2.4 + tm * 1.3, 3.0)));
     float streak = noise(vec2(vPos.x * 0.32 + vPos.y * 0.14, vPos.y * 0.015 - uTime * 1.8));
     col = mix(col, dark * 1.25, curtain * where * uRain * (0.22 + 0.18 * streak));
+  }
+
+  // сияние выбранного цвета: мягкие завесы высоко в небе
+  if (uTintA > 0.01) {
+    vec2 q = vPos / uRes.y;
+    float tm = uTime * 0.03;
+    float wave = fbm3(vec2(q.x * 1.3 + tm, tm * 0.7));
+    float y0 = 0.2 + 0.16 * wave;
+    float band = smoothstep(y0 - 0.16, y0, h) * (1.0 - smoothstep(y0, y0 + 0.34, h));
+    float rays = 0.55 + 0.45 * noise(vec2(vPos.x * 0.025 + wave * 6.0, tm * 3.0));
+    float a = band * rays * uTintA * (1.0 - 0.4 * uCalm);
+    col += uTint * a * 0.3;
   }
 
   col += uFlash * 0.05 * vec3(0.9, 0.92, 1.0);

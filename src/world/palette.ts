@@ -96,21 +96,40 @@ const KEYS: [number, Pal][] = [
   [6, DAWN],
 ];
 
+/** Глубокая ночь для шкалы «когда просыпаешься» (q02). */
+const NIGHT = P('#040820', '#0C1646', '#1E2A66', '#3A3F7E', '#CFD8FF');
+
+/**
+ * Временные влияния на всё небо.
+ * day: 0 рассвет, 0.5 как есть, 1 полночь; dayK: насколько сильно.
+ * tint: цвет из q04, остаётся до конца анкеты; tintK: сила сияния.
+ */
+export const skyMod = { day: 0.5, dayK: 0, tint: [0.8, 0, 0] as Lab, tintK: 0 };
+
+const mixPal = (a: Pal, b: Pal, e: number): Pal => ({
+  top: mixLch(a.top, b.top, e),
+  mid: mixLch(a.mid, b.mid, e),
+  trans: mixLch(a.trans, b.trans, e),
+  hor: mixLch(a.hor, b.hor, e),
+  accent: mixLch(a.accent, b.accent, e),
+});
+
 export function paletteAt(t: number): Pal {
+  const base = basePalette(t);
+  if (skyMod.dayK < 0.002) return base;
+  const d = skyMod.day;
+  const to = d < 0.5 ? mixPal(DAWN, base, d * 2) : mixPal(base, NIGHT, (d - 0.5) * 2);
+  return mixPal(base, to, skyMod.dayK);
+}
+
+function basePalette(t: number): Pal {
   if (t <= KEYS[0][0]) return KEYS[0][1];
   for (let i = 1; i < KEYS.length; i++) {
     const [tb, b] = KEYS[i];
     if (t <= tb) {
       const [ta, a] = KEYS[i - 1];
       const f = (t - ta) / (tb - ta);
-      const e = f * f * (3 - 2 * f);
-      return {
-        top: mixLch(a.top, b.top, e),
-        mid: mixLch(a.mid, b.mid, e),
-        trans: mixLch(a.trans, b.trans, e),
-        hor: mixLch(a.hor, b.hor, e),
-        accent: mixLch(a.accent, b.accent, e),
-      };
+      return mixPal(a, b, f * f * (3 - 2 * f));
     }
   }
   return KEYS[KEYS.length - 1][1];

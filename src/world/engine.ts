@@ -7,7 +7,7 @@ import {
 } from 'three';
 import { motion, onFrame, quality, tilt } from '../motion';
 import { sky as skyState } from '../scene';
-import { paletteAt, type Lab } from './palette';
+import { labToRgb, paletteAt, skyMod, type Lab } from './palette';
 import { createSky } from './sky';
 import { createStorm } from './worlds/storm';
 import type { FrameCtx } from './types';
@@ -18,6 +18,8 @@ export interface Engine {
   tap(x: number, y: number): 'bridge' | 'sky' | null;
   setFocus(r: { x: number; y: number; w: number; h: number } | null): void;
   setCalm(k: number): void;
+  charge(x: number, y: number, k: number): void;
+  flash(x: number, y: number, k: number): void;
   dispose(): void;
 }
 
@@ -149,6 +151,9 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     setLab(common.uTrans, pal.trans);
     setLab(common.uHor, pal.hor);
     setLab(common.uAccent, pal.accent);
+    const tc = labToRgb(skyMod.tint);
+    sky.u.uTint.value.set(tc[0], tc[1], tc[2]);
+    sky.u.uTintA.value = skyMod.tintK;
     common.uTime.value = wt;
     common.uCalm.value = calm;
     common.uIntro.value = skyState.intro;
@@ -187,7 +192,10 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     tap: (x, y) => world.tap(x, y),
     setFocus(r) {
       sky.u.uFocus.value = r ? new Vector4(r.x, r.y, r.w, r.h) : new Vector4();
+      world.setFocus?.(r);
     },
+    charge: (x, y, k) => world.charge?.(x, y, k),
+    flash: (x, y, k) => world.flash?.(x, y, k),
     setCalm(k) {
       calm = k;
       world.setCalm(k);

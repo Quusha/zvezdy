@@ -4,7 +4,7 @@
 
 import gsap from 'gsap';
 import { clamp, motion, onFrame, pointer, quality, rand, tilt } from './motion';
-import { labToRgb, mixLab, paletteAt, type Lab } from './world/palette';
+import { labToRgb, mixLab, paletteAt, skyMod, type Lab } from './world/palette';
 
 const lab255 = (c: Lab, l = 1): RGB => labToRgb([c[0] * l, c[1], c[2]]).map((v) => v * 255) as RGB;
 
@@ -390,6 +390,19 @@ function draw(t: number, dt: number): void {
     rg.addColorStop(1, css(p.hor, 0));
     ctx.fillStyle = rg;
     ctx.fillRect(0, 0, W, H);
+  }
+
+  // сияние цвета из q04, держится до конца анкеты
+  if (skyMod.tintK > 0.01) {
+    const tc = lab255(skyMod.tint);
+    const band = ctx.createLinearGradient(0, horizon * 0.05, 0, horizon * 0.62);
+    band.addColorStop(0, css(tc, 0));
+    band.addColorStop(0.45, css(tc, 0.22 * skyMod.tintK));
+    band.addColorStop(1, css(tc, 0));
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = band;
+    ctx.fillRect(0, 0, W, horizon);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   if (mw && p.mw > 0.01) {

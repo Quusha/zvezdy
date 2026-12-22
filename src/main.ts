@@ -17,6 +17,9 @@ import { setFocusRect, startWorld, worldTap } from './world';
 import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
 import * as H from './heavens';
 import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
+import { hasVig, hideVig, initVig, poke, preload, showVig, sink, swirl, vigCenter } from './vig';
+import { hexLab, mixLab, skyMod } from './world/palette';
+import { startCharge, stopCharge, charging } from './play/charge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage');
@@ -77,11 +80,16 @@ const SLOT_BIG = 'clamp(300px, 52dvh, 560px)';
 
 const mainEl = $('main');
 
+/** Вопрос со сценкой: созвездие сжато в шапку, место над панелью занимает сценка. */
+const miniMode = () => place.v === 'q' && hasVig(QUESTIONS[place.i].group);
+const MINI: H.CamOpt = { others: 0, m: 0.6 };
+
 function layout(big: boolean): void {
   document.documentElement.style.setProperty('--slot', big ? SLOT_BIG : SLOT_SMALL || null);
   if (!big) document.documentElement.style.removeProperty('--slot');
   // от 900 px: созвездие и сценка слева, панель справа
   mainEl.classList.toggle('split', place.v === 'q' || place.v === 'g');
+  mainEl.classList.toggle('vig-on', miniMode());
   const r = slot.getBoundingClientRect();
   setFocusRect(place.v === 'start' ? null : { x: r.left, y: r.top, w: r.width, h: r.height });
   const top = r.top + scrollY;
@@ -90,6 +98,9 @@ function layout(big: boolean): void {
   if (big) {
     const w = Math.min(vw - 24, 980);
     H.setSlot({ x: (vw - w) / 2, y: top + 4, w, h: r.height - 8 });
+  } else if (miniMode()) {
+    const m = $('dots').getBoundingClientRect();
+    H.setSlot({ x: m.left, y: m.top + scrollY, w: m.width, h: m.height });
   } else {
     H.setSlot({ x: r.left, y: top, w: r.width, h: r.height });
   }
@@ -100,7 +111,8 @@ addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => {
     layout(place.v === 'map' || place.v === 'end');
-    H.refit();
+    if (miniMode()) H.camera(QUESTIONS[place.i].group, 0, false, MINI);
+    else H.refit();
   }, 150);
 });
 
@@ -141,8 +153,12 @@ function header(): void {
 /** Семь точек под названием созвездия: горят отвеченные, мерцает текущая. */
 function dots(q: FlatQuestion | null): void {
   const box = $('dots');
-  if (!q) {
+  const mini = !!q && hasVig(q.group);
+  box.classList.toggle('mini', mini);
+  box.parentElement!.classList.toggle('with-mini', mini);
+  if (!q || mini) {
     box.replaceChildren();
+    delete box.dataset.g;
     return;
   }
   const base = q.group * 7;
@@ -208,7 +224,7 @@ function show(nodes: HTMLElement[], heading?: HTMLElement, delay = 0): gsap.core
 
 // ---------- переходы ----------
 
-function go(v: View, i = place.i): void {
+function go(v: View, i = place.i, extra: RenderOpts = {}): void {
   scene?.finish();
   const prevGroup = QUESTIONS[place.i].group;
   const prevView = place.v;
@@ -216,10 +232,11 @@ function go(v: View, i = place.i): void {
   place.i = i;
   if (v === 'q') place.max = Math.max(place.max, i);
   savePlace();
-  render({ from: prevView, prevGroup });
+  render({ from: prevView, prevGroup, ...extra });
 }
 
-interface RenderOpts { from?: View; prevGroup?: number; boot?: boolean }
+/** keepCam: камеру ведёт сцена зажигания звезды, не трогать. */
+interface RenderOpts { from?: View; prevGroup?: number; boot?: boolean; keepCam?: boolean }
 
 function render(o: RenderOpts = {}): void {
   const { v, i } = place;
@@ -233,8 +250,16 @@ function render(o: RenderOpts = {}): void {
   H.paint(v === 'q' ? i : -1, place.done);
 
   const camDur = o.boot ? 0 : 1.2;
+  if (v !== 'q' || !hasVig(q.group)) hideVig();
+  if (v !== 'g') stopCharge();
+  syncSkyMods(v === 'q' ? q.id : '');
   if (v === 'q' || v === 'g') {
-    H.camera(q.group, o.from === 'q' && o.prevGroup === q.group ? 0 : camDur);
+    const same = o.from === 'q' && o.prevGroup === q.group;
+    if (!o.keepCam) {
+      if (miniMode()) H.camera(q.group, same ? 0.5 : camDur, false, MINI);
+      else H.camera(q.group, same ? 0 : camDur);
+    }
+    if (q.group + 1 < GROUPS.length) preload(q.group + 1);
     setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
   } else if (v === 'map') {
     H.camera('world', camDur);
@@ -326,9 +351,13 @@ function nextLabel(q: FlatQuestion, d: Draft): { text: string; quiet: boolean } 
   return { text: 'Зажечь звезду', quiet: false };
 }
 
+let holdAt = 0;
+
 function showQuestion(q: FlatQuestion): void {
   stepped = -1;
+  holdAt = 0;
   const d: Draft = current(q.id);
+  if (hasVig(q.group)) showVig(q.group, q.id, d);
   const h = el('h2', { id: 'qh', tabindex: '-1' }, q.text);
   const next = el('button', { type: 'button', id: 'next' });
   const ember = el('span', { class: 'ember', 'aria-hidden': 'true' }, el('b', {}, el('i')));
@@ -339,6 +368,7 @@ function showQuestion(q: FlatQuestion): void {
       drafts[q.id] = d;
       saveDrafts();
     }
+    if (persist) poke(0.35);
     const l = nextLabel(q, d);
     next.textContent = l.text;
     next.className = l.quiet ? 'quiet' : '';
@@ -360,6 +390,8 @@ function showQuestion(q: FlatQuestion): void {
   let typed = (d.t ?? '').trim().length;
   let lastSpark = 0;
   next.onclick = () => step(q.index);
+  // долгое нажатие даёт вспышку ярче
+  next.onpointerdown = () => (holdAt = performance.now());
 
   const note = (ph: string) => {
     const f = el('input', {
@@ -400,8 +432,10 @@ function showQuestion(q: FlatQuestion): void {
         if (d.v != null) {
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.95 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
           sparkleOn(b);
+          poke(1);
           if (isColor) colorWave(COLORS[n][1]);
         }
+        if (isColor) tintTo(d.v as string | null);
       });
       if (isColor) {
         b.style.background = COLORS[n][1];
@@ -431,6 +465,7 @@ function showQuestion(q: FlatQuestion): void {
           list.push(t);
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.93 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
           sparkleOn(b);
+          poke(1);
         }
         sync();
         update();
@@ -441,7 +476,9 @@ function showQuestion(q: FlatQuestion): void {
     box.append(w, note('Добавь своё слово или пример'));
   }
 
-  if (q.kind === 'scale') box.append(scaleWidget(q, d, () => update()), note('Расскажи подробнее, если хочется'));
+  if (q.kind === 'scale') box.append(scaleWidget(q, d, () => update(), !hasVig(q.group)), note('Расскажи подробнее, если хочется'));
+  if (q.id === 'q02' && typeof d.v === 'number') dayTo(d.v / 100);
+  if (q.id === 'q04') tintTo(typeof d.v === 'string' ? d.v : null);
 
   update(false);
   const row = el('div', { class: 'row' }, next);
@@ -454,7 +491,7 @@ function sparkleOn(b: HTMLElement): void {
   twinkle(r.left + r.width * (0.2 + Math.random() * 0.6), r.top + 4, 5, 70);
 }
 
-function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void): HTMLElement {
+function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void, withArc = true): HTMLElement {
   const NS = 'http://www.w3.org/2000/svg';
   const arc = el('div', { class: 'arc', 'aria-hidden': 'true' });
   arc.innerHTML =
@@ -486,11 +523,12 @@ function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void): HTMLElemen
     d.v = Number(range.value);
     range.classList.remove('untouched');
     place();
+    if (q.id === 'q02') dayTo(d.v / 100);
     changed();
   };
   requestAnimationFrame(place);
   new ResizeObserver(place).observe(arc);
-  return el('div', { class: 'scale' }, arc, range, el('div', { class: 'ends', 'aria-hidden': 'true' }, el('span', {}, q.options![0]), el('span', {}, q.options![1])));
+  return el('div', { class: 'scale' }, ...(withArc ? [arc] : []), range, el('div', { class: 'ends', 'aria-hidden': 'true' }, el('span', {}, q.options![0]), el('span', {}, q.options![1])));
 }
 
 /** Подтверждение ответа: данные сразу в очередь, анимация не ждёт сервера. */
@@ -521,41 +559,116 @@ function step(i: number): void {
   saveDrafts();
 
   const nextBtn = $('next');
-  const from = nextBtn.getBoundingClientRect();
+  const btnRect = nextBtn.getBoundingClientRect();
+  const strong = holdAt > 0 && performance.now() - holdAt > 400;
   (document.activeElement as HTMLElement | null)?.blur?.();
+  const lit = kind === 'new' || kind === 'update';
+  const mini = miniMode();
+  const vc = vigCenter();
 
-  if (kind === 'new' || kind === 'update') {
-    flySpark({ x: from.left + from.width / 2, y: from.top + from.height / 2 }, () => H.starPoint(i), 0.68, () => {
-      H.ignite(i);
-      const p = H.starPoint(i);
-      burst(p.x, p.y);
-      chime(q.star);
+  if (lit) {
+    H.hold(i);
+    // сценка закручивается в точку света, искра летит в созвездие
+    const from = vc ?? { x: btnRect.left + btnRect.width / 2, y: btnRect.top + btnRect.height / 2 };
+    const lag = vc && !motion.reduced ? 0.3 : 0;
+    if (vc) swirl();
+    if (mini) openMini(q.group, q.star === 6);
+    gsap.delayedCall(lag, () => {
+      if (vc) twinkle(from.x, from.y, strong ? 10 : 5, 30);
+      flySpark(from, () => H.starPoint(i), 0.6, () => {
+        H.ignite(i, strong);
+        const p = H.starPoint(i);
+        burst(p.x, p.y, strong ? 46 : 22);
+        if (strong) ring(p.x, p.y, 56);
+        chime(q.star);
+      });
     });
-    if (kind === 'new' && i % 5 === 2) setTimeout(shootingStar, 900);
-  } else if (kind === 'erase') {
-    H.dim(i);
+    if (kind === 'new' && i % 5 === 2) setTimeout(shootingStar, 1100);
+  } else {
+    if (vc) sink();
+    if (kind === 'erase') H.dim(i);
   }
 
   if (q.star === 6) {
     // звезда долетает, затем сцена сборки созвездия
     gsap.to(stage, { opacity: 0, y: -8, duration: 0.25 });
     scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
-    const wait = kind === 'new' || kind === 'update' ? 1.05 : 0.25;
-    const tl = gsap.timeline().to({}, { duration: motion.reduced ? 0.3 : wait });
+    const wait = lit ? (vc ? 1.3 : 1.05) : 0.45;
+    const tl = gsap.timeline().to({}, { duration: motion.reduced ? 0.4 : wait });
     playScene(tl).then(() => {
       place.v = 'g';
       place.max = Math.max(place.max, i);
       savePlace();
       header();
+      hideVig();
+      layout(false);
+      if (mini) H.camera(q.group, motion.reduced ? 0 : 0.9);
       H.paint(-1, place.done);
-      showGroup(q.group, true);
+      showGroup(q.group, true, mini && !motion.reduced ? 0.55 : 0);
     });
   } else {
     gsap.to(stage, {
       opacity: 0, y: -10, duration: motion.reduced ? 0.01 : 0.2, ease: 'power1.in',
-      onComplete: () => go('q', i + 1),
+      onComplete: () => go('q', i + 1, { keepCam: mini }),
     });
     scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+  }
+}
+
+/** Миниатюра в шапке на мгновение раскрывается навстречу искре. */
+function openMini(g: number, last: boolean): void {
+  if (motion.reduced) return;
+  const m = $('dots').getBoundingClientRect();
+  const w = Math.min(190, innerWidth * 0.46);
+  H.setSlot({ x: m.left - 4, y: m.top + scrollY - 2, w, h: w * 0.84 });
+  H.camera(g, 0.38, false, { others: 0, m: 0.8 });
+  if (last) return;
+  setTimeout(() => {
+    if (!miniMode() || QUESTIONS[place.i].group !== g) return;
+    layout(false);
+    H.camera(g, 0.5, false, MINI);
+  }, 1150);
+}
+
+// ---------- небо отвечает на q02 и q04 ----------
+
+/** q02: шкала двигает время суток всего неба, пока открыт вопрос. */
+function dayTo(p: number): void {
+  skyMod.day = p;
+  gsap.to(skyMod, { dayK: 1, duration: 0.5, ease: 'power2.out', overwrite: 'auto' });
+}
+
+let tintName: string | null = null;
+
+/** q04: выбранный цвет остаётся сиянием в небе до конца анкеты. */
+function tintTo(name: string | null): void {
+  if (name === tintName) return;
+  tintName = name;
+  const c = COLORS.find((x) => x[0] === name);
+  gsap.killTweensOf(skyMod, 'tintK');
+  if (!c) {
+    gsap.to(skyMod, { tintK: 0, duration: 1.2 });
+    return;
+  }
+  // чёрный в сложении света пропадает, вместо него глубокий фиалковый
+  const to = hexLab(name === 'Чёрный' ? '#7d6fd6' : c[1]);
+  const from = skyMod.tint.slice() as typeof to, k0 = skyMod.tintK;
+  const kMax = name === 'Белый' ? 0.7 : 1;
+  const p = { f: 0 };
+  gsap.to(p, {
+    f: 1, duration: motion.reduced ? 0.3 : 1.4, ease: 'sine.inOut',
+    onUpdate: () => {
+      skyMod.tint = k0 < 0.05 ? to : mixLab(from, to, p.f);
+      skyMod.tintK = k0 + (kMax - k0) * p.f;
+    },
+  });
+}
+
+function syncSkyMods(qid: string): void {
+  if (qid !== 'q02' && skyMod.dayK > 0) gsap.to(skyMod, { dayK: 0, duration: 1.5, ease: 'sine.inOut', overwrite: 'auto' });
+  if (qid !== 'q04') {
+    const a = answers['q04'];
+    tintTo(a && typeof a.v === 'string' ? a.v : null);
   }
 }
 
@@ -566,7 +679,9 @@ function figureTitle(g: number): string {
   return 'Это ' + f.charAt(0).toLowerCase() + f.slice(1);
 }
 
-function showGroup(g: number, play: boolean): void {
+const ACTIVITY = ['Заряди облако и отпусти'];
+
+function showGroup(g: number, play: boolean, delay = 0): void {
   const last = g === 5;
   const firstTime = !place.done.includes(g);
   if (firstTime) {
@@ -574,9 +689,11 @@ function showGroup(g: number, play: boolean): void {
     savePlace();
   }
   const h = el('h2', {}, figureTitle(g));
+  const act = ACTIVITY[g] && !motion.reduced ? el('p', { class: 'act' }, ACTIVITY[g]) : null;
   const nodes = [
     h,
     el('p', { class: 'lead' }, GROUPS[g].words),
+    ...(act ? [act] : []),
     el('div', { class: 'row' },
       btn(last ? 'Посмотреть всё небо' : `Дальше: ${GROUPS[g + 1].name}`, () => (last ? go('end') : go('q', g * 7 + 7))),
       btn('Назад', () => go('q', g * 7 + 6), 'quiet')),
@@ -585,6 +702,7 @@ function showGroup(g: number, play: boolean): void {
   if (!play) {
     H.paint(-1, place.done);
     show(nodes, h);
+    if (act) startCharge(g);
     return;
   }
   stage.replaceChildren(...nodes);
@@ -592,15 +710,17 @@ function showGroup(g: number, play: boolean): void {
   // пустая панель не висит на экране, пока собирается созвездие
   gsap.set(stage, { opacity: 0, y: 14 });
   const tl = gsap.timeline();
-  tl.add(H.completeScene(g), 0);
-  tl.add(() => dombra(g), 0.15);
-  tl.to(stage, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 1.05);
-  tl.set(nodes, { opacity: 1 }, 1.2);
-  tl.add(reveal(nodes.filter((n) => n !== h), h), 1.2);
-  playScene(tl).then(() => {
+  tl.add(H.completeScene(g), delay);
+  tl.add(() => dombra(g), delay + 0.15);
+  tl.to(stage, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, delay + 1.05);
+  tl.add(() => {
     gsap.set(nodes, { opacity: 1 });
+    reveal(nodes.filter((n) => n !== h), h);
+  }, delay + 1.2);
+  playScene(tl).then(() => {
     gsap.set(stage, { opacity: 1, y: 0 });
     H.live(g, false);
+    if (act && place.v === 'g') startCharge(g);
   });
 }
 
@@ -696,11 +816,12 @@ function showEnd(play: boolean): void {
   tl.add(H.finale(), 0);
   tl.add(() => { rain(3.2); chord(); }, 1.5);
   tl.add(() => { bridgeLights(); dombra(2); }, 3.2);
-  tl.set(nodes, { opacity: 1 }, 3.6);
-  tl.add(reveal(nodes.filter((x) => x !== h), h), 3.6);
+  tl.add(() => {
+    gsap.set(nodes, { opacity: 1 });
+    reveal(nodes.filter((x) => x !== h), h);
+  }, 3.6);
   tl.to({}, { duration: 2 }, 4);
   playScene(tl, true).then(() => {
-    gsap.set(nodes, { opacity: 1 });
     gsap.set(stage, { opacity: 1, y: 0 });
     gsap.killTweensOf(sky, 't');
     if (scene == null && sky.t < SKY_DAWN) setSky(SKY_DAWN, 1.2);
@@ -712,6 +833,7 @@ function showEnd(play: boolean): void {
 
 let taps: number[] = [];
 function sceneTap(e: MouseEvent): void {
+  if (charging()) return;
   if (scene) return;
   const x = e.clientX, y = e.clientY;
   const what = worldTap(x, y);
@@ -795,6 +917,8 @@ function boot(): void {
   startWorld($('world') as HTMLCanvasElement);
   initFx($('fx') as HTMLCanvasElement);
   H.initHeavens(svg, pickGroup);
+  initVig(slot);
+  preload(QUESTIONS[place.i].group);
   document.body.append(el('div', { class: 'skip-tip', 'aria-hidden': 'true' }, 'Коснись, чтобы пропустить'));
   startLoop();
 
@@ -852,6 +976,7 @@ function boot(): void {
     if (place.v === 'map' || place.v === 'end' || place.v === 'start') H.paint(-1, place.done);
     else if (place.v === 'q') H.paint(place.i, place.done);
     header();
+    if (!(place.v === 'q' && QUESTIONS[place.i].id === 'q04')) syncSkyMods(place.v === 'q' ? QUESTIONS[place.i].id : '');
   });
 }
 

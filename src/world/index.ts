@@ -59,6 +59,25 @@ export function worldTap(x: number, y: number): 'yurt' | 'bridge' | 'sky' {
   return sceneHit(x, y);
 }
 
+/** Облако под пальцем наливается светом. Без трёхмерного неба ничего не делает. */
+export function worldCharge(x: number, y: number, k: number): void {
+  eng?.charge(x, y, k);
+}
+
+/** Вспышка молнии вокруг точки; на уровне 0 мягкая вспышка canvas-сцены. */
+export function worldFlash(x: number, y: number, k: number): void {
+  if (eng) {
+    eng.flash(x, y, k);
+    return;
+  }
+  // выше 0.6 canvas-сцена считает это молнией созвездия, здесь не нужно
+  const f = Math.min(0.5, k * 0.5);
+  gsap.killTweensOf(sky, 'flash');
+  gsap.timeline().to(sky, { flash: f, duration: 0.05 }).to(sky, { flash: f * 0.3, duration: 0.08 }).to(sky, { flash: f * 0.9, duration: 0.05 }).to(sky, { flash: 0, duration: 0.5 });
+}
+
+export const engineOn = () => !!eng;
+
 export function setFocusRect(r: { x: number; y: number; w: number; h: number } | null): void {
   focusRect = r;
   eng?.setFocus(r);

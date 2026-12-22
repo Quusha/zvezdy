@@ -1,6 +1,6 @@
 // Небо на весь экран: один прямоугольник с шейдером. Параметры задаёт текущий мир.
 
-import { DoubleSide, Mesh, ShaderMaterial, Vector2, Vector4 } from 'three';
+import { DoubleSide, Mesh, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { Builder } from './geo';
 import { SKY_FRAG, VERT } from './glsl';
 
@@ -15,6 +15,8 @@ export interface Sky {
     uSun: { value: Vector2 };
     uFocus: { value: Vector4 };
     uFlashPos: { value: Vector2 };
+    uTint: { value: Vector3 };
+    uTintA: { value: number };
   };
   resize(w: number, h: number): void;
   dispose(): void;
@@ -30,6 +32,8 @@ export function createSky(common: Record<string, { value: unknown }>): Sky {
     uSun: { value: new Vector2() },
     uFocus: { value: new Vector4() },
     uFlashPos: { value: new Vector2() },
+    uTint: { value: new Vector3(1, 1, 1) },
+    uTintA: { value: 0 },
   };
   const mat = new ShaderMaterial({ uniforms: { ...common, ...u }, vertexShader: VERT, fragmentShader: SKY_FRAG, depthTest: false, depthWrite: false, side: DoubleSide });
   const mesh = new Mesh(new Builder().rect(0, 0, 1, 1).build(), mat);

@@ -28,6 +28,12 @@ export interface World {
   setCalm(k: number): void;
   /** что под пальцем; null, если мир касание не обработал */
   tap(x: number, y: number): 'bridge' | 'sky' | null;
+  /** активность: облако под пальцем наливается светом (k 0..1) */
+  charge?(x: number, y: number, k: number): void;
+  /** активность: удар молнии освещает облака вокруг точки */
+  flash?(x: number, y: number, k: number): void;
+  /** где на экране созвездие: оттуда бьёт его молния */
+  setFocus?(r: { x: number; y: number; w: number; h: number } | null): void;
   resize(w: number, h: number): void;
   setTier(t: number): void;
   dispose(): void;
