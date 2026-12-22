@@ -1,0 +1,742 @@
+import '@fontsource/golos-text/400.css';
+import '@fontsource/golos-text/500.css';
+import '@fontsource/golos-text/600.css';
+import '@fontsource/philosopher/700.css';
+import './styles.css';
+
+import gsap from 'gsap';
+import { COLORS, GROUPS, QUESTIONS, type FlatQuestion } from './questions';
+import {
+  answers, clean, current, drafts, filled, hadPlace, isLit, litCount, litInGroup, place,
+  sameContent, saveAnswers, saveDrafts, savePlace, stamp, type Draft, type View,
+} from './store';
+import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
+import { clamp, motion, startLoop } from './motion';
+import { initScene, setSky, sky, colorWave, shootingStar, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
+import { burst, finishFlights, flySpark, initFx, rain } from './fx';
+import * as H from './heavens';
+import { chime, chord, setSound, sound } from './audio';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const stage = $('stage');
+const slot = $('slot');
+const wrap = $('heavensWrap');
+const svg = document.getElementById('heavens') as unknown as SVGSVGElement;
+
+type Props = Record<string, any>;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const k in props) {
+    if (k === 'class') e.className = props[k];
+    else if (k.startsWith('on')) (e as any)[k] = props[k];
+    else if (k in e && k !== 'list') (e as any)[k] = props[k];
+    else e.setAttribute(k, props[k]);
+  }
+  e.append(...kids);
+  return e;
+}
+const btn = (text: string, onclick: () => void, cls = '') => el('button', { type: 'button', class: cls, onclick }, text);
+
+// ---------- сцены, которые можно пропустить касанием ----------
+
+let scene: { finish: () => void } | null = null;
+function playScene(tl: gsap.core.Timeline, tip = false): Promise<void> {
+  scene?.finish();
+  const tipEl = document.querySelector('.skip-tip') as HTMLElement | null;
+  let tipTimer = 0;
+  if (tip && tipEl && !motion.reduced) tipTimer = window.setTimeout(() => tipEl.classList.add('on'), 900);
+  return new Promise((res) => {
+    const done = () => {
+      if (scene === me) scene = null;
+      clearTimeout(tipTimer);
+      tipEl?.classList.remove('on');
+      res();
+    };
+    const me = {
+      finish: () => {
+        finishFlights();
+        tl.progress(1);
+        done();
+      },
+    };
+    scene = me;
+    tl.eventCallback('onComplete', done);
+  });
+}
+const skipScene = () => scene?.finish();
+addEventListener('pointerdown', skipScene, { capture: true });
+addEventListener('keydown', (e) => {
+  if (scene && !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) skipScene();
+}, { capture: true });
+
+// ---------- раскладка и камера ----------
+
+const SLOT_SMALL = '';
+const SLOT_BIG = 'clamp(300px, 52dvh, 560px)';
+
+function layout(big: boolean): void {
+  document.documentElement.style.setProperty('--slot', big ? SLOT_BIG : SLOT_SMALL || null);
+  if (!big) document.documentElement.style.removeProperty('--slot');
+  const r = slot.getBoundingClientRect();
+  const top = r.top + scrollY;
+  wrap.style.height = Math.ceil(top + r.height + 36) + 'px';
+  const vw = document.documentElement.clientWidth;
+  if (big) {
+    const w = Math.min(vw - 24, 980);
+    H.setSlot({ x: (vw - w) / 2, y: top + 4, w, h: r.height - 8 });
+  } else {
+    H.setSlot({ x: r.left, y: top, w: r.width, h: r.height });
+  }
+}
+
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => {
+    layout(place.v === 'map' || place.v === 'end');
+    H.refit();
+  }, 150);
+});
+
+// ---------- шапка ----------
+
+const STATUS: Record<string, string> = {
+  none: '',
+  saving: 'Сохраняю',
+  saved: 'Сохранено',
+  offline: 'Нет сети, сохраню позже',
+  error: 'Не получилось, сохраню позже',
+};
+onStatus((s) => {
+  const e = $('saveStatus');
+  e.textContent = STATUS[s];
+  e.classList.toggle('warn', s === 'offline' || s === 'error');
+});
+
+const soundBtn = $('soundBtn');
+const syncSound = () => soundBtn.setAttribute('aria-pressed', String(sound.on));
+syncSound();
+soundBtn.onclick = () => {
+  setSound(!sound.on);
+  syncSound();
+  if (sound.on) chime(2);
+};
+$('mapBtn').onclick = () => go('map');
+
+function header(): void {
+  const { v, i } = place;
+  const q = QUESTIONS[i];
+  $('mapBtn').hidden = v === 'start' || v === 'map' || v === 'end';
+  $('where').textContent =
+    v === 'q' ? `${GROUPS[q.group].name}: ${q.star + 1} из 7` : v === 'start' ? '42 вопроса, 6 созвездий' : `Звёзд зажжено: ${litCount()} из 42`;
+}
+
+// ---------- появление текста ----------
+
+/** Заголовок разбивается на строки, строки всплывают по очереди с лёгким размытием. */
+function splitLines(h: HTMLElement): HTMLElement[][] {
+  const words = (h.textContent ?? '').split(/\s+/).filter(Boolean);
+  h.textContent = '';
+  const spans = words.map((w, k) => {
+    const s = el('span', { class: 'line' }, w);
+    h.append(s, k < words.length - 1 ? ' ' : '');
+    return s;
+  });
+  const lines: HTMLElement[][] = [];
+  let lastTop = -Infinity;
+  for (const s of spans) {
+    const top = s.offsetTop;
+    if (Math.abs(top - lastTop) > 4) lines.push([]);
+    lines[lines.length - 1].push(s);
+    lastTop = top;
+  }
+  return lines;
+}
+
+function reveal(nodes: HTMLElement[], heading?: HTMLElement, delay = 0): gsap.core.Timeline {
+  const tl = gsap.timeline({ delay });
+  if (motion.reduced) {
+    tl.from(stage, { opacity: 0, duration: 0.25 });
+    return tl;
+  }
+  let t = 0;
+  if (heading) {
+    const lines = splitLines(heading);
+    lines.forEach((line, k) => {
+      tl.from(line, { opacity: 0, y: 14, filter: 'blur(6px)', duration: 0.42, ease: 'power2.out', clearProps: 'filter,transform' }, k * 0.07);
+    });
+    t = Math.min(0.26, lines.length * 0.07);
+  }
+  nodes.forEach((n, k) => {
+    tl.from(n, { opacity: 0, y: 16, duration: 0.38, ease: 'power2.out', clearProps: 'transform' }, t + k * 0.06);
+  });
+  return tl;
+}
+
+function show(nodes: HTMLElement[], heading?: HTMLElement, delay = 0): gsap.core.Timeline {
+  gsap.killTweensOf(stage);
+  gsap.set(stage, { opacity: 1, y: 0 });
+  stage.replaceChildren(...nodes);
+  return reveal(nodes.filter((n) => n !== heading), heading, delay);
+}
+
+// ---------- переходы ----------
+
+function go(v: View, i = place.i): void {
+  scene?.finish();
+  const prevGroup = QUESTIONS[place.i].group;
+  const prevView = place.v;
+  place.v = v;
+  place.i = i;
+  if (v === 'q') place.max = Math.max(place.max, i);
+  savePlace();
+  render({ from: prevView, prevGroup });
+}
+
+interface RenderOpts { from?: View; prevGroup?: number; boot?: boolean }
+
+function render(o: RenderOpts = {}): void {
+  const { v, i } = place;
+  const q = QUESTIONS[i];
+  header();
+  const big = v === 'map' || v === 'end';
+  wrap.classList.toggle('wide', big);
+  layout(big);
+  H.setPickable(v === 'map' || v === 'end');
+  if (v !== 'end') H.hideLinks();
+  H.paint(v === 'q' ? i : -1, place.done);
+
+  const camDur = o.boot ? 0 : 1.2;
+  if (v === 'q' || v === 'g') {
+    H.camera(q.group, o.from === 'q' && o.prevGroup === q.group ? 0 : camDur);
+    setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
+  } else if (v === 'map') {
+    H.camera('world', camDur);
+    setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
+  } else if (v === 'start') {
+    H.camera('world', camDur, false);
+  }
+
+  if (v === 'start') showStart();
+  if (v === 'q') showQuestion(q);
+  if (v === 'g') showGroup(q.group, false);
+  if (v === 'map') showMap();
+  if (v === 'end') showEnd(!o.boot);
+  if (!o.boot && v !== 'end') scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+}
+
+// ---------- экраны ----------
+
+const START_HINT =
+  'Правильных ответов нет, любой вопрос можно пропустить. Когда ты зажигаешь звезду, ответ сразу приходит мне. Передумаешь, его всегда можно изменить или стереть.';
+
+function startNodes(): { h: HTMLElement; nodes: HTMLElement[] } {
+  const h = el('h1', {}, '42 звезды о тебе');
+  const resumable = () => litCount() > 0 || place.max >= 0;
+  const go1 = btn(resumable() ? 'Продолжить' : 'Зажечь первую', () => {
+    if (!resumable()) go('q', 0);
+    else if (place.max >= 41 && place.done.includes(5)) go('map');
+    else go('q', Math.min(place.i, 41));
+  });
+  go1.id = 'go';
+  const nodes = [
+    h,
+    el('p', { class: 'lead' }, 'Небо пока пустое. Каждый твой ответ зажигает звезду, а семь звёзд складываются в созвездие. Какое именно, узнаешь, когда соберёшь.'),
+    el('p', { class: 'hint' }, START_HINT),
+    el('div', { class: 'row' }, go1),
+  ];
+  return { h, nodes };
+}
+
+function showStart(): void {
+  const { h, nodes } = startNodes();
+  show(nodes, h);
+}
+
+/** Первый вход: небо темнеет, звёзды проступают по одной, холмы поднимаются, затем заголовок. */
+function intro(): void {
+  const { h, nodes } = startNodes();
+  stage.replaceChildren(...nodes);
+  if (motion.reduced) {
+    sky.t = 1;
+    gsap.from([stage, wrap], { opacity: 0, duration: 0.4 });
+    return;
+  }
+  sky.t = SKY_PRE_INTRO;
+  sky.intro = 0;
+  sky.hills = 0;
+  gsap.set(stage, { opacity: 0 });
+  gsap.set(wrap, { opacity: 0 });
+  const tl = gsap.timeline();
+  tl.to(sky, { t: 1, duration: 2.5, ease: 'sine.inOut' }, 0)
+    .to(sky, { intro: 1, duration: 1.7, ease: 'none' }, 0.25)
+    .to(sky, { hills: 1, duration: 1.3, ease: 'power3.out' }, 0.15)
+    .to(wrap, { opacity: 1, duration: 0.8 }, 1.1)
+    .set(stage, { opacity: 1 }, 1.75)
+    .add(reveal(nodes.filter((n) => n !== h), h), 1.75);
+  playScene(tl, true);
+}
+
+function shortIntro(): void {
+  if (motion.reduced) return;
+  sky.intro = 0.5;
+  gsap.to(sky, { intro: 1, duration: 0.9, ease: 'power1.out' });
+  gsap.from(wrap, { opacity: 0, duration: 0.8 });
+}
+
+// ---------- вопрос ----------
+
+/** Защита от двойного нажатия: один вопрос подтверждается один раз. */
+let stepped = -1;
+
+function nextLabel(q: FlatQuestion, d: Draft): { text: string; quiet: boolean } {
+  const prev = answers[q.id];
+  const has = filled(d);
+  if (!has) return prev && filled(prev) ? { text: 'Стереть ответ', quiet: true } : { text: 'Пропустить', quiet: true };
+  if (prev && filled(prev)) return sameContent(clean(d), prev) ? { text: 'Дальше', quiet: false } : { text: 'Обновить ответ', quiet: false };
+  return { text: 'Зажечь звезду', quiet: false };
+}
+
+function showQuestion(q: FlatQuestion): void {
+  stepped = -1;
+  const d: Draft = current(q.id);
+  const h = el('h2', { id: 'qh', tabindex: '-1' }, q.text);
+  const next = el('button', { type: 'button', id: 'next' });
+  const ember = el('span', { class: 'ember', 'aria-hidden': 'true' }, el('b', {}, el('i')));
+  const box = el('div', { class: 'box' });
+
+  const update = (persist = true) => {
+    if (persist) {
+      drafts[q.id] = d;
+      saveDrafts();
+    }
+    const l = nextLabel(q, d);
+    next.textContent = l.text;
+    next.className = l.quiet ? 'quiet' : '';
+    const len = (d.t ?? '').trim().length;
+    const choice = Array.isArray(d.v) ? d.v.length / 3 : d.v != null ? 1 : 0;
+    const e = clamp(0.22 + Math.log(1 + len) / Math.log(500) * 0.78 + choice * 0.4);
+    ember.style.setProperty('--e', e.toFixed(2));
+  };
+  next.onclick = () => step(q.index);
+
+  const note = (ph: string) => {
+    const f = el('input', {
+      type: 'text', id: 'note', value: d.t ?? '', placeholder: ph, maxLength: 10000, autocomplete: 'off',
+      'aria-label': ph,
+      oninput: (e: Event) => { d.t = (e.target as HTMLInputElement).value; update(); },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); step(q.index); } },
+    });
+    return el('div', { class: 'field' }, f, ember);
+  };
+
+  if (q.kind === 'text' || q.kind === 'phrase') {
+    const f = el('textarea', {
+      id: 'answer', value: d.t ?? '', maxLength: 10000, rows: q.kind === 'phrase' ? 3 : 5,
+      placeholder: q.kind === 'phrase' ? q.hint! : 'Рассказывай, как рассказала бы вслух',
+      'aria-labelledby': 'qh',
+      class: q.kind === 'phrase' ? 'short' : '',
+      oninput: (e: Event) => { d.t = (e.target as HTMLTextAreaElement).value; update(); },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); step(q.index); } },
+    });
+    box.append(el('div', { class: 'field' }, f, ember));
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => f.isConnected && f.focus({ preventScroll: true }), 600);
+  }
+
+  if (q.kind === 'choice' || q.kind === 'color') {
+    const isColor = q.kind === 'color';
+    const w = el('div', { class: isColor ? 'cols' : 'opts', role: 'group', 'aria-labelledby': 'qh' });
+    const items = isColor ? COLORS.map((c) => c[0]) : q.options!;
+    const sync = () => {
+      [...w.children].forEach((b, n) => b.setAttribute('aria-pressed', String(d.v === items[n])));
+      w.classList.toggle('chosen', d.v != null);
+    };
+    items.forEach((t, n) => {
+      const b = btn(isColor ? '' : t, () => {
+        d.v = d.v === t ? null : t;
+        sync();
+        update();
+        if (d.v != null) {
+          if (!motion.reduced) gsap.fromTo(b, { scale: 0.95 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
+          if (isColor) colorWave(COLORS[n][1]);
+        }
+      });
+      if (isColor) {
+        b.style.background = COLORS[n][1];
+        b.setAttribute('aria-label', t);
+        b.title = t;
+      }
+      w.append(b);
+    });
+    sync();
+    box.append(w, note(isColor ? 'Почему именно этот?' : 'Почему? Или свой вариант'));
+  }
+
+  if (q.kind === 'multi') {
+    if (!Array.isArray(d.v)) d.v = [];
+    const list = d.v as string[];
+    const w = el('div', { class: 'tags', role: 'group', 'aria-labelledby': 'qh' });
+    const sync = () => {
+      [...w.children].forEach((b) => b.setAttribute('aria-pressed', String(list.includes(b.textContent!))));
+      w.classList.toggle('full', list.length >= 3);
+    };
+    q.options!.forEach((t) => {
+      const b = btn(t, () => {
+        const k = list.indexOf(t);
+        if (k >= 0) list.splice(k, 1);
+        else {
+          if (list.length > 2) list.shift();
+          list.push(t);
+          if (!motion.reduced) gsap.fromTo(b, { scale: 0.93 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
+        }
+        sync();
+        update();
+      });
+      w.append(b);
+    });
+    sync();
+    box.append(w, note('Добавь своё слово или пример'));
+  }
+
+  if (q.kind === 'scale') box.append(scaleWidget(q, d, () => update()), note('Расскажи подробнее, если хочется'));
+
+  update(false);
+  const row = el('div', { class: 'row' }, next);
+  if (q.index > 0) row.append(btn('Назад', () => stepped !== q.index && go('q', q.index - 1), 'quiet'));
+  show([h, box, row], h);
+}
+
+function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void): HTMLElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const arc = el('div', { class: 'arc', 'aria-hidden': 'true' });
+  arc.innerHTML =
+    `<svg class="path" viewBox="0 0 100 50" preserveAspectRatio="none"><path d="M2 46 Q50 -30 98 46"/></svg>` +
+    `<svg class="moon" viewBox="0 0 30 30"><defs><clipPath id="mclip"><circle cx="15" cy="15" r="12"/></clipPath>` +
+    `<radialGradient id="mglow"><stop offset="0" stop-color="#fff3ea" stop-opacity=".5"/><stop offset="1" stop-color="#fff3ea" stop-opacity="0"/></radialGradient></defs>` +
+    `<circle cx="15" cy="15" r="15" fill="url(#mglow)"/><circle cx="15" cy="15" r="12" fill="#fff1e2"/>` +
+    `<circle class="shade" cx="25" cy="13" r="12" fill="#0c3a44" clip-path="url(#mclip)"/></svg>`;
+  void NS;
+  const moon = arc.querySelector('.moon') as SVGSVGElement;
+  const shade = arc.querySelector('.shade') as SVGCircleElement;
+  const range = el('input', {
+    type: 'range', id: 'range', min: 0, max: 100, step: 1, value: String(typeof d.v === 'number' ? d.v : 50),
+    'aria-label': `${q.text} От «${q.options![0]}» до «${q.options![1]}»`,
+    class: typeof d.v === 'number' ? '' : 'untouched',
+  });
+  const place = () => {
+    const p = Number(range.value) / 100;
+    const w = arc.clientWidth || 300;
+    // луна идёт по той же дуге, что нарисована пунктиром
+    const y = (1 - p) * (1 - p) * 46 + 2 * (1 - p) * p * -30 + p * p * 46;
+    const x = 0.02 * w + p * 0.96 * w;
+    moon.style.transform = `translate(${(x - 15).toFixed(1)}px, ${(14 + y - 15).toFixed(1)}px)`;
+    const phase = Math.abs(p - 0.5) * 2;
+    shade.setAttribute('cx', String(15 + (p < 0.5 ? -1 : 1) * (30 - 21 * phase)));
+    moon.classList.toggle('idle', typeof d.v !== 'number');
+  };
+  range.oninput = () => {
+    d.v = Number(range.value);
+    range.classList.remove('untouched');
+    place();
+    changed();
+  };
+  requestAnimationFrame(place);
+  new ResizeObserver(place).observe(arc);
+  return el('div', { class: 'scale' }, arc, range, el('div', { class: 'ends', 'aria-hidden': 'true' }, el('span', {}, q.options![0]), el('span', {}, q.options![1])));
+}
+
+/** Подтверждение ответа: данные сразу в очередь, анимация не ждёт сервера. */
+function step(i: number): void {
+  if (stepped === i || place.v !== 'q' || place.i !== i) return;
+  stepped = i;
+  const q = QUESTIONS[i];
+  const d = clean(current(q.id));
+  const prev = answers[q.id];
+  const had = filled(prev);
+  const has = filled(d);
+  let kind: 'new' | 'update' | 'same' | 'erase' | 'skip';
+  if (has) kind = !had ? 'new' : sameContent(d, prev) ? 'same' : 'update';
+  else kind = had ? 'erase' : 'skip';
+
+  if (kind === 'new' || kind === 'update') {
+    const now = stamp();
+    answers[q.id] = { ...d, createdAt: prev?.createdAt ?? now, updatedAt: now };
+    saveAnswers();
+    enqueue(q, answers[q.id], now);
+  } else if (kind === 'erase') {
+    const now = stamp();
+    delete answers[q.id];
+    saveAnswers();
+    enqueue(q, null, now);
+  }
+  delete drafts[q.id];
+  saveDrafts();
+
+  const nextBtn = $('next');
+  const from = nextBtn.getBoundingClientRect();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+
+  if (kind === 'new' || kind === 'update') {
+    flySpark({ x: from.left + from.width / 2, y: from.top + from.height / 2 }, () => H.starPoint(i), 0.68, () => {
+      H.ignite(i);
+      const p = H.starPoint(i);
+      burst(p.x, p.y);
+      chime(q.star);
+    });
+    if (kind === 'new' && i % 5 === 2) setTimeout(shootingStar, 900);
+  } else if (kind === 'erase') {
+    H.dim(i);
+  }
+
+  if (q.star === 6) {
+    // звезда долетает, затем сцена сборки созвездия
+    gsap.to(stage, { opacity: 0, y: -8, duration: 0.25 });
+    scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+    const wait = kind === 'new' || kind === 'update' ? 1.05 : 0.25;
+    const tl = gsap.timeline().to({}, { duration: motion.reduced ? 0.3 : wait });
+    playScene(tl).then(() => {
+      place.v = 'g';
+      place.max = Math.max(place.max, i);
+      savePlace();
+      header();
+      H.paint(-1, place.done);
+      showGroup(q.group, true);
+    });
+  } else {
+    gsap.to(stage, {
+      opacity: 0, y: -10, duration: motion.reduced ? 0.01 : 0.2, ease: 'power1.in',
+      onComplete: () => go('q', i + 1),
+    });
+    scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+  }
+}
+
+// ---------- созвездие собрано ----------
+
+function figureTitle(g: number): string {
+  const f = GROUPS[g].figure;
+  return 'Это ' + f.charAt(0).toLowerCase() + f.slice(1);
+}
+
+function showGroup(g: number, play: boolean): void {
+  const last = g === 5;
+  const firstTime = !place.done.includes(g);
+  if (firstTime) {
+    place.done.push(g);
+    savePlace();
+  }
+  const h = el('h2', {}, figureTitle(g));
+  const nodes = [
+    h,
+    el('p', { class: 'lead' }, GROUPS[g].words),
+    el('div', { class: 'row' },
+      btn(last ? 'Посмотреть всё небо' : `Дальше: ${GROUPS[g + 1].name}`, () => (last ? go('end') : go('q', g * 7 + 7))),
+      btn('Назад', () => go('q', g * 7 + 6), 'quiet')),
+  ];
+  gsap.set(stage, { opacity: 1, y: 0 });
+  if (!play) {
+    H.paint(-1, place.done);
+    show(nodes, h);
+    return;
+  }
+  stage.replaceChildren(...nodes);
+  gsap.set(nodes, { opacity: 0 });
+  const tl = gsap.timeline();
+  tl.add(H.completeScene(g), 0);
+  tl.add(() => chord(), 0.15);
+  tl.set(nodes, { opacity: 1 }, 1.2);
+  tl.add(reveal(nodes.filter((n) => n !== h), h), 1.2);
+  playScene(tl).then(() => {
+    gsap.set(nodes, { opacity: 1 });
+    H.live(g, false);
+  });
+}
+
+// ---------- карта и финал ----------
+
+function pickGroup(g: number): void {
+  const firstDark = [0, 1, 2, 3, 4, 5, 6].find((j) => !isLit(g * 7 + j));
+  go('q', g * 7 + (firstDark ?? 0));
+}
+
+function pickList(): HTMLElement {
+  return el('div', { class: 'picklist', role: 'group', 'aria-label': 'Созвездия' },
+    ...GROUPS.map((g, gi) => {
+      const n = litInGroup(gi);
+      const b = btn('', () => pickGroup(gi));
+      b.append(g.name, el('small', {}, n === 7 ? g.figure.toLowerCase() : `${n} из 7`));
+      return b;
+    }));
+}
+
+function answersText(): string {
+  let out = '42 звезды о тебе\n';
+  GROUPS.forEach((g, a) => {
+    let s = '';
+    g.questions.forEach((_, b) => {
+      const i = a * 7 + b;
+      const q = QUESTIONS[i];
+      const x = answers[q.id];
+      if (!filled(x)) return;
+      let v = Array.isArray(x.v) ? x.v.join(', ') : x.v != null ? String(x.v) : '';
+      if (q.kind === 'scale' && x.v != null) v = `${x.v} из 100 (0: ${q.options![0]}, 100: ${q.options![1]})`;
+      s += `\n${i + 1}. ${q.text}\n${[v, x.t?.trim()].filter(Boolean).join('. ')}\n`;
+    });
+    if (s) out += `\n== ${g.name} ==\n${s}`;
+  });
+  return out;
+}
+
+function copyRow(): HTMLElement {
+  const msg = el('p', { id: 'msg', role: 'status' });
+  const ta = el('textarea', { id: 'all', readOnly: true, hidden: true, 'aria-label': 'Все ответы' });
+  const b = btn('Скопировать ответы', async () => {
+    ta.value = answersText();
+    try {
+      await navigator.clipboard.writeText(ta.value);
+      msg.textContent = 'Скопировано. Теперь вставь в наш чат и отправь мне.';
+    } catch {
+      ta.hidden = false;
+      ta.focus();
+      ta.select();
+      msg.textContent = 'Скопируй текст из поля ниже и отправь мне в чат.';
+    }
+  }, 'quiet');
+  return el('div', { class: 'copy' }, el('div', { class: 'row' }, b), msg, ta);
+}
+
+function showMap(): void {
+  const h = el('h2', {}, 'Твоё небо');
+  show([
+    h,
+    el('p', { class: 'hint' }, 'Выбери созвездие, чтобы продолжить с него.'),
+    pickList(),
+    el('div', { class: 'row' }, btn('Вернуться к вопросу', () => go('q'))),
+    copyRow(),
+  ], h, 0.5);
+}
+
+function showEnd(play: boolean): void {
+  const n = litCount();
+  const h = el('h1', {}, n === 42 ? 'Небо собрано' : 'Почти всё небо');
+  const nodes: HTMLElement[] = [
+    h,
+    el('p', { class: 'lead' }, n === 42 ? 'Все звёзды горят. Спасибо, что рассказала.' : `Зажжено звёзд: ${n}. Можно вернуться к пропущенным: нажми на созвездие.`),
+  ];
+  if (n < 42) nodes.push(pickList());
+  nodes.push(copyRow());
+  H.paint(-1, place.done);
+  if (!play) {
+    setSky(SKY_DAWN, 0);
+    H.camera('world', 0);
+    H.showLinks();
+    show(nodes, h);
+    return;
+  }
+  stage.replaceChildren(...nodes);
+  gsap.set(nodes, { opacity: 0 });
+  scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+  const tl = gsap.timeline();
+  tl.add(() => setSky(SKY_DAWN, 4.2), 0);
+  tl.add(() => { H.camera('world', 1.2); }, 0);
+  tl.add(H.finale(), 0);
+  tl.add(() => { rain(3.2); chord(); }, 1.5);
+  tl.set(nodes, { opacity: 1 }, 3.6);
+  tl.add(reveal(nodes.filter((x) => x !== h), h), 3.6);
+  tl.to({}, { duration: 2 }, 4);
+  playScene(tl, true).then(() => {
+    gsap.set(nodes, { opacity: 1 });
+    gsap.killTweensOf(sky, 't');
+    if (scene == null && sky.t < SKY_DAWN) setSky(SKY_DAWN, 1.2);
+    H.showLinks();
+  });
+}
+
+// ---------- клавиатура на телефоне ----------
+
+const vv = window.visualViewport;
+vv?.addEventListener('resize', () => {
+  const a = document.activeElement as HTMLElement | null;
+  if (!a || !/^(TEXTAREA|INPUT)$/.test(a.tagName) || (a as HTMLInputElement).type === 'range') return;
+  const nextBtn = document.getElementById('next');
+  const r = (nextBtn ?? a).getBoundingClientRect();
+  const bottom = vv.height + vv.offsetTop;
+  if (r.bottom > bottom - 8) scrollBy({ top: r.bottom - bottom + 16, behavior: 'auto' });
+});
+
+// ---------- без ключа ----------
+
+function gate(): void {
+  place.v = 'start';
+  scene?.finish();
+  $('mapBtn').hidden = true;
+  $('where').textContent = '';
+  $('saveStatus').textContent = '';
+  soundBtn.hidden = true;
+  wrap.style.opacity = '0';
+  const h = el('h2', {}, 'Нужна личная ссылка');
+  show([
+    el('div', { class: 'gate' },
+      h,
+      el('p', { class: 'hint' }, 'Эта страница открывается только по личной ссылке. Если она у тебя есть, открой её ещё раз целиком, вместе со всеми знаками после решётки.')),
+  ]);
+}
+
+// ---------- запуск ----------
+
+function boot(): void {
+  initScene($('scene') as HTMLCanvasElement);
+  initFx($('fx') as HTMLCanvasElement);
+  H.initHeavens(svg, pickGroup);
+  document.body.append(el('div', { class: 'skip-tip', 'aria-hidden': 'true' }, 'Коснись, чтобы пропустить'));
+  startLoop();
+
+  const key = readKey();
+  if (!configured() || !key) {
+    sky.t = 1;
+    gate();
+    return;
+  }
+  onAuthFail(() => {
+    forgetKey();
+    gate();
+  });
+  startSync();
+
+  if (place.v === 'start') {
+    layout(false);
+    H.camera('world', 0, false);
+    H.paint(-1, place.done);
+    intro();
+  } else {
+    render({ boot: true });
+    shortIntro();
+  }
+
+  // ответы с сервера: продолжить с того же места на другом устройстве
+  load().then((r) => {
+    if (r === 'auth') {
+      forgetKey();
+      gate();
+      return;
+    }
+    if (r !== 'ok') return;
+    if (!hadPlace && place.max < 0) {
+      const lastLit = QUESTIONS.reduce((m, q) => (isLit(q) ? q.index : m), -1);
+      if (lastLit >= 0) {
+        place.max = lastLit;
+        place.i = Math.min(lastLit + 1, 41);
+        place.done = GROUPS.map((_, g) => g).filter((g) => lastLit >= g * 7 + 6);
+        savePlace();
+      }
+    }
+    // обновить экран, не перебивая ввод
+    const goBtn = document.getElementById('go');
+    if (place.v === 'start' && goBtn && (litCount() > 0 || place.max >= 0)) goBtn.textContent = 'Продолжить';
+    if (place.v === 'map' || place.v === 'end' || place.v === 'start') H.paint(-1, place.done);
+    else if (place.v === 'q') H.paint(place.i, place.done);
+    header();
+  });
+}
+
+boot();

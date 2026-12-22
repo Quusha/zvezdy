@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>42 звезды о тебе</title>
+<meta name="description" content="Вечернее небо и сорок два вопроса.">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#08303a">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308303a'/%3E%3Cpath d='M16 6l2.4 7.6L26 16l-7.6 2.4L16 26l-2.4-7.6L6 16l7.6-2.4z' fill='%23fff3ea'/%3E%3C/svg%3E">
+</head>
+<body>
+<canvas id="scene" class="scene" aria-hidden="true"></canvas>
+<div class="heavens-wrap" id="heavensWrap">
+  <svg id="heavens" aria-hidden="true" role="group" aria-label="Карта неба: шесть созвездий"></svg>
+</div>
+<main id="main">
+  <header id="top">
+    <div class="where">
+      <span id="where">42 вопроса, 6 созвездий</span>
+      <span id="saveStatus" class="save" role="status" aria-live="polite"></span>
+    </div>
+    <div class="tools">
+      <button type="button" class="icon quiet" id="soundBtn" aria-pressed="false" aria-label="Звук колокольчиков">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-bell" d="M12 3.5c-3 0-5 2.3-5 5.2v3.6L5.3 15.6h13.4L17 12.3V8.7c0-2.9-2-5.2-5-5.2zM10 18.2a2 2 0 0 0 4 0"/><path class="i-off" d="M4 4l16 16"/></svg>
+      </button>
+      <button type="button" class="quiet small" id="mapBtn" hidden>Карта неба</button>
+    </div>
+  </header>
+  <div id="slot" class="slot" aria-hidden="true"></div>
+  <section id="stage" class="stage" aria-live="polite"></section>
+</main>
+<canvas id="fx" class="fx" aria-hidden="true"></canvas>
+<noscript><p style="padding:24px;color:#fff3ea;font-family:sans-serif">Для этой страницы нужен JavaScript.</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

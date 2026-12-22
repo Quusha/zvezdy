@@ -1,0 +1,84 @@
+// Общий цикл кадров, «уменьшенное движение», качество и наклон неба.
+
+const mq = matchMedia('(prefers-reduced-motion: reduce)');
+export const motion = { reduced: mq.matches };
+mq.addEventListener?.('change', () => (motion.reduced = mq.matches));
+
+/** 1 = полное качество; при просадке кадров падает до 0.5, затем до 0.3. */
+export const quality = { level: 1, changed: [] as (() => void)[] };
+
+type Frame = (t: number, dt: number) => void;
+const frames = new Set<Frame>();
+let raf = 0;
+let last = 0;
+let winStart = 0;
+let winFrames = 0;
+let slowWindows = 0;
+
+export function onFrame(fn: Frame): () => void {
+  frames.add(fn);
+  return () => frames.delete(fn);
+}
+
+function tick(now: number) {
+  raf = requestAnimationFrame(tick);
+  const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
+  last = now;
+  const t = now / 1000;
+  frames.forEach((fn) => fn(t, dt));
+  // замер частоты окнами по 1,5 секунды
+  if (!winStart) winStart = now;
+  winFrames++;
+  if (now - winStart > 1500) {
+    const fps = (winFrames * 1000) / (now - winStart);
+    winStart = now;
+    winFrames = 0;
+    if (fps < 45) slowWindows++;
+    else slowWindows = 0;
+    if (slowWindows >= 2 && quality.level > 0.3) {
+      quality.level = quality.level > 0.6 ? 0.5 : 0.3;
+      slowWindows = 0;
+      quality.changed.forEach((f) => f());
+    }
+  }
+}
+
+export function startLoop(): void {
+  if (raf) return;
+  last = 0;
+  winStart = 0;
+  winFrames = 0;
+  raf = requestAnimationFrame(tick);
+}
+
+export function stopLoop(): void {
+  cancelAnimationFrame(raf);
+  raf = 0;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopLoop();
+  else startLoop();
+});
+
+/** Наклон неба вслед за пальцем или курсором: значения -1..1, сглаженные. */
+export const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+function point(x: number, y: number) {
+  tilt.tx = (x / innerWidth) * 2 - 1;
+  tilt.ty = (y / innerHeight) * 2 - 1;
+}
+addEventListener('pointermove', (e) => point(e.clientX, e.clientY), { passive: true });
+addEventListener('touchmove', (e) => e.touches[0] && point(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+onFrame((_, dt) => {
+  if (motion.reduced) {
+    tilt.x = tilt.y = 0;
+    return;
+  }
+  const k = 1 - Math.exp(-dt * 2.2);
+  tilt.x += (tilt.tx - tilt.x) * k;
+  tilt.y += (tilt.ty - tilt.y) * k;
+});
+
+export const rand = (a: number, b: number) => a + Math.random() * (b - a);
+export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
