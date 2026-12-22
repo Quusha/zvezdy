@@ -87,7 +87,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     l.w.dispose();
   }
   let calm = 0;
-  let cur = spawn(makerFor(worldAt(skyState.goal)));
+  let cur = spawn(makerFor(skyState.home ? 0 : worldAt(skyState.goal)));
   cur.away = 0;
   let prev: Live | null = null;
   let flight = 1;
@@ -211,7 +211,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
     common.uCalm.value = calm;
     common.uIntro.value = skyState.intro;
     // сменился мир: прежний уходит вниз, новый поднимается, небо перетекает
-    const want = makerFor(worldAt(skyState.goal));
+    const want = makerFor(skyState.home ? 0 : worldAt(skyState.goal));
     if (want !== cur.idx) {
       if (prev) drop(prev);
       prev = cur;

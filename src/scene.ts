@@ -84,6 +84,8 @@ export const sky = {
   figureAt: 0,
   /** бегущая волна огней по мосту: 0..1, -1 выключено */
   bridgeRun: -1,
+  /** финал: небо возвращается домой, к реке и мосту */
+  home: false,
 };
 
 interface Star { x: number; y: number; r: number; a: number; ph: number; sp: number; ap: number; warm: boolean }
@@ -620,6 +622,19 @@ function draw(t: number, dt: number): void {
       const w = 6 + k * 3 + (still ? 0 : Math.sin(t * 1.7 + k * 1.3) * 3);
       ctx.fillStyle = `rgba(255,240,226,${0.16 * p.moon * (1 - k / 10)})`;
       ctx.fillRect(mx - w / 2 + (still ? 0 : Math.sin(t * 1.1 + k) * 2), y, w, 1.4);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // солнечная дорожка на рассвете
+  if (p.sun > 0.6) {
+    const k = (p.sun - 0.6) / 0.4;
+    ctx.globalCompositeOperation = 'lighter';
+    const sx = W * 0.74 + rdx;
+    for (let j = 0; j < 14; j++) {
+      const y = riverTop + fdy + 2 + j * ((riverBottom - riverTop) / 15);
+      const w = 8 + j * 5 + (still ? 0 : Math.sin(t * 1.9 + j * 1.7) * 4);
+      ctx.fillStyle = `rgba(255,214,170,${0.4 * k * (1 - j / 16)})`;
+      ctx.fillRect(sx - w / 2 + (still ? 0 : Math.sin(t * 1.3 + j * 0.9) * 3), y, w, 1.6);
     }
     ctx.globalCompositeOperation = 'source-over';
   }

@@ -4,7 +4,7 @@
 import gsap from 'gsap';
 import { GROUPS, QUESTIONS, edgesOf } from './questions';
 import { isLit, litInGroup } from './store';
-import { motion } from './motion';
+import { motion, onFrame } from './motion';
 import { lightningFlash } from './scene';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -109,6 +109,7 @@ export function initHeavens(root: SVGSVGElement, onPick: (g: number) => void): v
 
   GROUPS.forEach((grp, gi) => {
     const con = el('g', { class: 'con', transform: `translate(${POS[gi][0]} ${POS[gi][1]})`, 'data-group': gi }, cam);
+    isle(gi, con, defs);
     const live = el('g', { class: 'live' }, con);
     // прозрачная площадка, чтобы по созвездию было удобно попадать пальцем
     el('rect', { x: -6, y: -6, width: 112, height: 112, class: 'hit' }, con);
@@ -146,7 +147,12 @@ export function initHeavens(root: SVGSVGElement, onPick: (g: number) => void): v
     const text = el('text', { class: 'label', 'text-anchor': 'middle' }, sz);
     labels.push(text);
 
-    con.addEventListener('click', () => con.classList.contains('pickable') && picker?.(gi));
+    con.addEventListener('click', () => {
+      if (!con.classList.contains('pickable') || dragged) return;
+      if (document.activeElement === con) con.blur();
+      if (orb.on) flyInto(gi);
+      else picker?.(gi);
+    });
     con.addEventListener('keydown', (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && con.classList.contains('pickable')) {
         e.preventDefault();
@@ -223,6 +229,10 @@ export function camera(to: number | 'world', duration = 1.2, showLabels = to ===
 
 export function refit(): void {
   camera(focus, 0, labelsOn, camOpt);
+  if (orb.on) {
+    orb.rx = slot.w / slot.h < 1.3 ? 132 : 196;
+    orbitCam(0);
+  }
 }
 
 // ---------- звёзды ----------
@@ -462,18 +472,356 @@ export function setPickable(on: boolean): void {
   });
 }
 
-export function finale(): gsap.core.Timeline {
-  const tl = gsap.timeline();
+// ---------- карта: объёмное небо, которое поворачивают пальцем ----------
+
+/** Цвет света каждого мира: гроза, зима, застолье, крыши, глубина, путь. */
+const GLOW = ['#9db4ff', '#d4ecff', '#ffc27e', '#cdb6ff', '#72e6d2', '#ffb39c'];
+/** Маленький силуэт мира на острове, в координатах созвездия (остров в 50 86). */
+const ISLE_ART = [
+  'M30 82 q-6 0 -6 -5 q0 -5 6 -5 q2 -6 9 -5 q5 -4 10 1 q7 -1 7 5 q5 1 4 5 q0 4 -5 4 Z M44 83 l-3 5 l3 0 l-3 6',
+  'M34 84 q0 -10 10 -11 q10 1 10 11 Z M40 84 l0 -5 l8 0 l0 5 M58 85 q8 -7 16 -2 q4 1 6 2',
+  'M28 84 l44 0 M33 84 l0 -4 M67 84 l0 -4 M30 80 l40 0 M50 80 l0 -9 M46 71 q4 -6 8 0 Z',
+  'M26 85 l0 -7 l8 -7 l8 7 l0 7 M44 85 l0 -10 l10 -8 l10 8 l0 10 M66 85 l0 -6 l6 -5 l6 5 l0 6 M58 69 l0 -5',
+  'M24 84 q6 -5 12 0 q6 5 12 0 q6 -5 12 0 q6 5 12 0 M44 77 q5 -4 10 0 q-5 4 -10 0 M54 77 l4 -3 l0 6 Z',
+  'M26 86 q24 -4 48 0 M42 84 l16 0 l-3 3 l-10 0 Z M50 84 l0 -16 M51 69 q9 7 7 14 l-7 0 Z',
+];
+const orb = { on: false, yaw: 0.2, pitch: 0.36, vy: 0, auto: 1, flying: false, rx: 196 };
+const conT = POS.map(([x, y]) => ({ x, y, s: 1, o: 1, z: 0 }));
+let dragged = false;
+let order = '';
+
+function isle(gi: number, con: SVGGElement, defs: SVGDefsElement): void {
+  const id = 'isle' + gi;
+  const rg = el('radialGradient', { id, cy: '0.35' }, defs);
+  el('stop', { offset: '0', 'stop-color': GLOW[gi], 'stop-opacity': '0.95' }, rg);
+  el('stop', { offset: '0.55', 'stop-color': GLOW[gi], 'stop-opacity': '0.35' }, rg);
+  el('stop', { offset: '1', 'stop-color': GLOW[gi], 'stop-opacity': '0' }, rg);
+  const g = el('g', { class: 'isle' }, con);
+  // столб мягкого света над островом и сам остров: светлый верх и тёмный низ
+  el('ellipse', { cx: 50, cy: 52, rx: 56, ry: 48, fill: `url(#${id})`, class: 'aura' }, g);
+  el('path', { d: 'M8 86 q42 26 84 0 q-14 22 -42 30 q-28 -8 -42 -30 Z', class: 'rock' }, g);
+  el('ellipse', { cx: 50, cy: 86, rx: 42, ry: 9, class: 'top', fill: GLOW[gi] }, g);
+  el('path', { d: ISLE_ART[gi], class: 'mini-art' }, g);
+}
+
+/** Положение мира на небесной сфере и его проекция в координаты карты. */
+function project(gi: number): { x: number; y: number; s: number; o: number; z: number } {
+  const lon = (gi * Math.PI) / 3, lat = gi % 2 ? -0.16 : 0.18;
+  const a = lon + orb.yaw;
+  const x = Math.sin(a) * Math.cos(lat), y = Math.sin(lat), z = Math.cos(a) * Math.cos(lat);
+  const cp = Math.cos(orb.pitch), sp = Math.sin(orb.pitch);
+  const y2 = y * cp - z * sp, z2 = y * sp + z * cp;
+  const persp = 2.3 / (3.3 - z2);
+  const s = 1.06 * persp;
+  return { x: 215 + orb.rx * x * persp - 50 * s, y: 128 - 150 * y2 * persp - 46 * s, s, o: 0.34 + 0.66 * ((z2 + 1) / 2) ** 1.3, z: z2 };
+}
+
+function setCon(gi: number): void {
+  const t = conT[gi];
+  cons[gi].setAttribute('transform', `translate(${t.x.toFixed(2)} ${t.y.toFixed(2)}) scale(${t.s.toFixed(4)})`);
+  cons[gi].style.opacity = t.o.toFixed(3);
+}
+
+function layoutOrbit(): void {
+  GROUPS.forEach((_, gi) => {
+    Object.assign(conT[gi], project(gi));
+    setCon(gi);
+  });
+  // дальние миры рисуются раньше ближних; порядок меняется редко
+  const ids = GROUPS.map((_, gi) => gi).sort((a, b) => conT[a].z - conT[b].z);
+  const key = ids.join('');
+  if (key !== order) {
+    order = key;
+    ids.forEach((gi) => cam.append(cons[gi]));
+  }
+}
+
+let dragFrom: { x: number; y: number; yaw: number; pitch: number; t: number; lx: number } | null = null;
+function onDown(e: PointerEvent): void {
+  dragged = false;
+  if (!orb.on || orb.flying) return;
+  dragFrom = { x: e.clientX, y: e.clientY, yaw: orb.yaw, pitch: orb.pitch, t: performance.now(), lx: e.clientX };
+  orb.vy = 0;
+  orb.auto = 0;
+}
+function onMove(e: PointerEvent): void {
+  if (!dragFrom) return;
+  const dx = e.clientX - dragFrom.x, dy = e.clientY - dragFrom.y;
+  if (!dragged && Math.hypot(dx, dy) > 8) dragged = true;
+  if (!dragged) return;
+  const k = 3.2 / Math.max(320, svg.clientWidth);
+  orb.yaw = dragFrom.yaw + dx * k;
+  if (e.pointerType === 'mouse') orb.pitch = Math.max(0.12, Math.min(0.72, dragFrom.pitch + dy * 0.003));
+  const now = performance.now();
+  orb.vy = ((e.clientX - dragFrom.lx) * k) / Math.max(0.008, (now - dragFrom.t) / 1000);
+  dragFrom.lx = e.clientX;
+  dragFrom.t = now;
+  layoutOrbit();
+}
+function onUp(): void {
+  if (!dragFrom) return;
+  dragFrom = null;
+  if (!dragged) orb.vy = 0;
+}
+
+let stopSpin: (() => void) | null = null;
+let listening = false;
+
+/** Включить объёмную карту: миры висят на сфере, её можно поворачивать пальцем. */
+export function orbit(on: boolean, duration = 1.2): void {
+  if (on === orb.on) return;
+  orb.on = on;
+  svg.classList.toggle('orbit', on);
+  if (!listening) {
+    listening = true;
+    svg.addEventListener('pointerdown', onDown);
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onUp);
+  }
+  gsap.killTweensOf(conT);
+  if (on) {
+    gsap.killTweensOf(cons, 'opacity');
+    orb.auto = motion.reduced ? 0 : 1;
+    orb.flying = false;
+    order = '';
+    // на узком экране кольцо уже, чтобы миры были крупнее
+    orb.rx = slot.w / slot.h < 1.3 ? 132 : 196;
+    orbitCam(duration);
+    const from = conT.map((t) => ({ ...t }));
+    GROUPS.forEach((_, gi) => {
+      const to = project(gi);
+      if (!duration || motion.reduced) return;
+      Object.assign(conT[gi], from[gi]);
+      gsap.to(conT[gi], { ...to, duration, ease: 'power3.inOut', onUpdate: () => setCon(gi) });
+    });
+    let t0 = 0;
+    stopSpin?.();
+    stopSpin = onFrame((_t, dt) => {
+      if (!orb.on) return;
+      t0 += dt;
+      if (duration && !motion.reduced && t0 < duration) return;
+      if (!dragFrom && !orb.flying) {
+        orb.vy *= Math.pow(0.04, dt);
+        orb.auto = Math.min(1, orb.auto + dt * 0.25 * (motion.reduced ? 0 : 1));
+        orb.yaw += (orb.vy + orb.auto * 0.09) * dt;
+      }
+      layoutOrbit();
+    });
+    if (!duration || motion.reduced) layoutOrbit();
+  } else {
+    stopSpin?.();
+    stopSpin = null;
+    // миры возвращаются на свои места на плоском небе
+    POS.forEach(([x, y], gi) => {
+      cam.append(cons[gi]);
+      cons[gi].style.opacity = '';
+      if (!duration || motion.reduced) {
+        Object.assign(conT[gi], { x, y, s: 1, o: 1 });
+        setCon(gi);
+        cons[gi].style.opacity = '';
+        return;
+      }
+      gsap.to(conT[gi], { x, y, s: 1, duration, ease: 'power3.inOut', onUpdate: () => {
+        const t = conT[gi];
+        cons[gi].setAttribute('transform', `translate(${t.x.toFixed(2)} ${t.y.toFixed(2)}) scale(${t.s.toFixed(4)})`);
+      } });
+    });
+    order = '';
+  }
+}
+
+/** Камера охватывает всё кольцо при любом повороте. */
+function orbitCam(duration: number): void {
+  const keep = orb.yaw;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = 0; k < 24; k++) {
+    orb.yaw = (k / 24) * Math.PI * 2;
+    GROUPS.forEach((_, gi) => {
+      const p = project(gi);
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + 100 * p.s); y1 = Math.max(y1, p.y + 112 * p.s);
+    });
+  }
+  orb.yaw = keep;
+  const t = target({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, 2.2);
+  gsap.killTweensOf(camState);
+  if (!duration || motion.reduced) {
+    Object.assign(camState, t);
+    applyCam();
+  } else gsap.to(camState, { ...t, duration, ease: 'power3.inOut', onUpdate: applyCam });
+}
+
+export function refitOrbit(): void {
+  if (orb.on) orbitCam(0);
+}
+
+/** Касание острова: небо разворачивает его к себе, и камера влетает внутрь. */
+function flyInto(gi: number): void {
+  if (orb.flying) return;
+  orb.flying = true;
   if (motion.reduced) {
-    tl.set(linkLines, { scaleX: 1, opacity: 0 }).to(linkLines, { opacity: 0.5, duration: 0.6 });
+    picker?.(gi);
+    return;
+  }
+  const lon = (gi * Math.PI) / 3;
+  // ближайший поворот, при котором мир окажется спереди
+  let target = -lon;
+  while (target - orb.yaw > Math.PI) target -= Math.PI * 2;
+  while (orb.yaw - target > Math.PI) target += Math.PI * 2;
+  const tl = gsap.timeline({ onComplete: () => picker?.(gi) });
+  tl.to(orb, { yaw: target, duration: 0.7, ease: 'power2.inOut', onUpdate: layoutOrbit });
+  tl.add(() => {
+    const t = conT[gi];
+    const box = { x: t.x + 6 * t.s, y: t.y - 4 * t.s, w: 88 * t.s, h: 92 * t.s };
+    const s = Math.min(slot.w / box.w, slot.h / box.h) * 1.6;
+    gsap.to(camState, { s, x: slot.x + slot.w / 2 - (box.x + box.w / 2) * s, y: slot.y + slot.h / 2 - (box.y + box.h / 2) * s, duration: 0.6, ease: 'power2.in', onUpdate: applyCam });
+    cons.forEach((c, k) => k !== gi && gsap.to(c, { opacity: 0, duration: 0.4 }));
+  }, 0.55);
+  tl.to({}, { duration: 0.55 });
+}
+
+// ---------- финал ----------
+
+function placeCon(gi: number): void {
+  const t = conT[gi];
+  cons[gi].setAttribute('transform', `translate(${t.x.toFixed(2)} ${t.y.toFixed(2)}) scale(${t.s.toFixed(4)})`);
+}
+
+function orbitTarget() {
+  const keep = orb.yaw;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = 0; k < 24; k++) {
+    orb.yaw = (k / 24) * Math.PI * 2;
+    GROUPS.forEach((_, gi) => {
+      const p = project(gi);
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + 100 * p.s); y1 = Math.max(y1, p.y + 112 * p.s);
+    });
+  }
+  orb.yaw = keep;
+  return target({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, 2.2);
+}
+
+/**
+ * Финал. full: все звёзды горят, тогда созвездия проходят парадом и по сети бежит свет;
+ * иначе финал короче и спокойнее. color: цвет из q04.
+ */
+export function finale(full: boolean, color: string): gsap.core.Timeline {
+  const tl = gsap.timeline();
+  svg.classList.toggle('wait', !full);
+  if (motion.reduced) {
+    tl.set(linkLines, { scaleX: 1, opacity: 0 }).to(linkLines, { opacity: full ? 0.55 : 0.3, duration: 0.6 });
     return tl;
   }
-  GROUPS.forEach((_, gi) => {
-    tl.fromTo(stars.slice(gi * 7, gi * 7 + 7).map((s) => s.flare), { opacity: 0.6, scale: 0.4 }, { opacity: 0, scale: 1.4, duration: 0.6, stagger: 0.04 }, 1.2 + gi * 0.35);
+  const world = { ...target(WORLD, 2.2), m: 1 };
+  // 1. созвездия поднимаются из своих миров
+  POS.forEach(([x, y], gi) => {
+    Object.assign(conT[gi], { x, y: y + 120, s: 0.8 });
+    placeCon(gi);
+    gsap.set(cons[gi], { opacity: 0 });
+    const d = 0.2 + gi * (full ? 0.28 : 0.4);
+    tl.to(conT[gi], { y, s: 1, duration: full ? 1.3 : 1.8, ease: full ? 'back.out(1.3)' : 'power2.out', onUpdate: () => placeCon(gi) }, d)
+      .to(cons[gi], { opacity: 1, duration: 0.8 }, d)
+      .fromTo(stars.slice(gi * 7, gi * 7 + 7).map((s) => s.flare), { opacity: 0.6, scale: 0.4 }, { opacity: 0, scale: 1.4, duration: 0.6, stagger: 0.05 }, d + 0.7);
   });
-  tl.fromTo(linkLines, { scaleX: 0, opacity: 0.55 }, { scaleX: 1, duration: 0.7, stagger: 0.38, ease: 'power2.inOut' }, 1.4);
+  let at = full ? 2.8 : 3;
+  if (full) {
+    // 2. парад: небо поворачивается каруселью, каждая фигура проходит спереди
+    orb.rx = slot.w / slot.h < 1.3 ? 132 : 196;
+    orb.pitch = 0.3;
+    const yaw0 = 0.5;
+    const ring = { k: 0 };
+    const from = POS.map(([x, y]) => ({ x, y, s: 1 }));
+    const blend = () => {
+      orb.yaw = yaw0;
+      GROUPS.forEach((_, gi) => {
+        const p = project(gi), f = from[gi], k = ring.k;
+        Object.assign(conT[gi], { x: f.x + (p.x - f.x) * k, y: f.y + (p.y - f.y) * k, s: 1 + (p.s - 1) * k });
+        placeCon(gi);
+        cons[gi].style.opacity = (1 + (p.o - 1) * k).toFixed(3);
+      });
+    };
+    const spin = { yaw: yaw0 };
+    tl.to(ring, { k: 1, duration: 0.9, ease: 'power2.inOut', onUpdate: blend }, at)
+      .to(camState, { ...orbitTarget(), duration: 0.9, ease: 'power2.inOut', onUpdate: applyCam }, at)
+      .to(labels, { opacity: 0, duration: 0.3 }, at)
+      .to(spin, { yaw: yaw0 - Math.PI * 2, duration: 4, ease: 'sine.inOut', onUpdate: () => {
+        orb.yaw = spin.yaw;
+        layoutOrbit();
+      } }, at + 0.9)
+      .add(() => {
+        ring.k = 1;
+        orb.yaw = yaw0;
+      }, at + 4.9)
+      .to(ring, { k: 0, duration: 0.8, ease: 'power2.inOut', onUpdate: blend }, at + 4.9)
+      .to(camState, { ...world, duration: 0.8, ease: 'power2.inOut', onUpdate: applyCam }, at + 4.9)
+      .add(() => {
+        cons.forEach((c, gi) => {
+          c.style.opacity = '';
+          Object.assign(conT[gi], from[gi]);
+          placeCon(gi);
+          cam.append(c);
+        });
+        order = '';
+      }, at + 5.75);
+    at += 5.9;
+  }
+  // 3. сеть: созвездия соединяются, по линиям бежит свет выбранного цвета
+  tl.fromTo(linkLines, { scaleX: 0, opacity: full ? 0.6 : 0.3 }, { scaleX: 1, duration: 0.6, stagger: full ? 0.22 : 0.3, ease: 'power2.inOut' }, at);
+  if (full) {
+    const chain = [0, 1, 2, 5, 4, 3];
+    chain.forEach((gi, k) => {
+      const lines = edges.filter((e) => e.group === gi).map((e) => e.line);
+      const d = at + 0.3 + k * 0.32;
+      tl.to(lines, { stroke: color, duration: 0.25, stagger: 0.03 }, d)
+        .to(lines, { stroke: '#ffe3d6', duration: 1.4, stagger: 0.03 }, d + 0.5)
+        .fromTo(stars.slice(gi * 7, gi * 7 + 7).map((s) => s.flare), { opacity: 0.7, scale: 0.3, fill: color }, { opacity: 0, scale: 1.2, duration: 0.7, stagger: 0.04, clearProps: 'fill' }, d);
+      const ln = linkLines[k];
+      tl.to(ln, { stroke: color, opacity: 1, duration: 0.2 }, d + 0.15).to(ln, { stroke: '#ffe3d6', opacity: 0.55, duration: 1.2 }, d + 0.6);
+    });
+    at += 2.6;
+  } else at += 1.6;
+  tl.to({}, { duration: 0.01 }, at);
   return tl;
 }
+
+/** Экранные точки горящих звёзд: из них вылетают фонарики. */
+export function litPoints(): { x: number; y: number }[] {
+  return QUESTIONS.filter((_, i) => isLit(i)).map((q) => starPoint(q.index));
+}
+
+/** Звёзды становятся фонариками: само небо бледнеет, остаётся лёгкий след. */
+export function fadeStars(to: number, duration: number): gsap.core.Tween {
+  return gsap.to(svg, { opacity: to, duration, ease: 'sine.inOut' });
+}
+export function restoreStars(): void {
+  gsap.killTweensOf(svg, 'opacity');
+  gsap.set(svg, { opacity: 1 });
+  svg.classList.remove('wait');
+}
+
+/** Рисунок собранного созвездия как отдельная SVG-картинка (для PNG). */
+export function artImage(gi: number): string {
+  const css: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const r of Array.from(rules)) {
+      if (r instanceof CSSStyleRule && /^#heavens \.(art|bolt|window|vol|tea|flash|school|sail|bead|eye|pupil)/.test(r.selectorText) && !r.selectorText.includes(':')) {
+        css.push(r.cssText.replace(/#heavens /g, '').replace(/vector-effect:[^;]+;/g, ''));
+      }
+    }
+  }
+  return `<svg xmlns="${NS}" viewBox="-4 -4 108 92" width="432" height="368"><style>${css.join('')}</style><g>${arts[gi].innerHTML}</g></svg>`;
+}
+
+export const SKY_POS = POS;
+export const SKY_BOX = WORLD;
 
 export function hideLinks(): void {
   gsap.set(linkLines, { scaleX: 0 });

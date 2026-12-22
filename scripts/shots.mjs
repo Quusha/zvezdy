@@ -20,7 +20,9 @@ for (const w of widths.length ? widths : [390, 1280]) {
   const shot = (n) => page.screenshot({ path: `shots/${w}-${n}.png` });
   await page.goto('http://localhost:4173/#' + KEY);
   await page.waitForTimeout(700); await shot('0-intro');
-  await page.waitForTimeout(2300); await shot('1-start');
+  // вход: одна звезда, касание запускает рождение неба
+  if (await page.locator('.seed').count()) { await page.click('.seed'); await page.waitForTimeout(1200); await shot('0-intro-2'); }
+  await page.waitForTimeout(4500); await shot('1-start');
   await page.click('#go'); await page.waitForTimeout(1500); await shot('2-q1');
   await page.click('.opts button >> nth=1'); await page.waitForTimeout(150); await shot('3-q1-chosen');
   await page.click('#next'); await page.waitForTimeout(380); await shot('4-flight');

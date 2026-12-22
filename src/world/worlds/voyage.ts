@@ -48,7 +48,8 @@ export function createVoyage(common: Record<string, { value: unknown }>): World 
     R.set(H * (portrait ? 0.74 : 0.66), (H * (portrait ? 0.3 : 0.42)) / Math.max(W, 1), 0.006, 1.2);
     river.uniforms.uRiver.value.copy(R);
     parts.mat.uniforms.uRiver.value.copy(R);
-    m.add(back, new Builder().rect(-80, -80, W + 80, H + 80), river, 1);
+    // полоса выше экрана: в перелёте мир сдвигается, и край не должен входить в кадр
+    m.add(back, new Builder().rect(-80, -80 - H * 0.6, W + 80, H + 80), river, 1);
     // дальние холмы на краю, восток справа светлеет
     const hills: [number, number][] = [];
     for (let x = -80; x <= W + 80; x += 14) hills.push([x, hz - H * (0.02 + 0.02 * Math.sin(x * 0.006 + 1) + 0.01 * Math.sin(x * 0.02))]);

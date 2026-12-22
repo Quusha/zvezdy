@@ -7,7 +7,7 @@ import './styles.css';
 import gsap from 'gsap';
 import { COLORS, GROUPS, QUESTIONS, type FlatQuestion } from './questions';
 import {
-  answers, clean, current, drafts, filled, hadPlace, isLit, litCount, litInGroup, place,
+  answers, clean, current, drafts, filled, hadPlace, isLit, litCount, litInGroup, place, storage,
   sameContent, saveAnswers, saveDrafts, savePlace, stamp, type Draft, type View,
 } from './store';
 import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
@@ -15,6 +15,7 @@ import { clamp, motion, startLoop } from './motion';
 import { initScene, setSky, sky, colorWave, shootingStar, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO, figurePulse } from './scene';
 import { setFocusRect, startWorld, worldTap } from './world';
 import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
+import { lantern, toyOn } from './toy';
 import * as H from './heavens';
 import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
 import { hasVig, hideVig, initVig, poke, preload, showVig, sink, swirl, vigCenter } from './vig';
@@ -132,7 +133,10 @@ onStatus((s) => {
 });
 
 const soundBtn = $('soundBtn');
-const syncSound = () => soundBtn.setAttribute('aria-pressed', String(sound.on));
+const syncSound = () => {
+  soundBtn.setAttribute('aria-pressed', String(sound.on));
+  document.querySelectorAll('.switch').forEach((b) => b.setAttribute('aria-checked', String(sound.on)));
+};
 syncSound();
 soundBtn.onclick = () => {
   setSound(!sound.on);
@@ -246,13 +250,20 @@ function render(o: RenderOpts = {}): void {
   wrap.classList.toggle('wide', big);
   layout(big);
   H.setPickable(v === 'map' || v === 'end');
-  if (v !== 'end') H.hideLinks();
+  if (v !== 'end') {
+    H.hideLinks();
+    H.restoreStars();
+    toyOn(false);
+    sky.home = false;
+    stage.classList.remove('quiet-end');
+  }
   H.paint(v === 'q' ? i : -1, place.done);
 
   const camDur = o.boot ? 0 : 1.2;
   if (v !== 'q' || !hasVig(q.group)) hideVig();
   if (v !== 'g') stopPlay();
   syncSkyMods(v === 'q' ? q.id : '');
+  if (v !== 'map') H.orbit(false, camDur);
   if (v === 'q' || v === 'g') {
     const same = o.from === 'q' && o.prevGroup === q.group;
     if (!o.keepCam) {
@@ -264,6 +275,7 @@ function render(o: RenderOpts = {}): void {
     setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 2.5);
   } else if (v === 'map') {
     H.camera('world', camDur);
+    H.orbit(true, camDur);
     setSky(SKY_OF_GROUP[q.group], o.boot ? 0 : 3.5);
   } else if (v === 'start') {
     H.camera('world', camDur, false);
@@ -293,6 +305,7 @@ function startNodes(): { h: HTMLElement; nodes: HTMLElement[] } {
   go1.id = 'go';
   const nodes = [
     h,
+    soundSwitch(),
     el('p', { class: 'lead' }, 'Небо пока пустое. Каждый твой ответ зажигает звезду, а семь звёзд складываются в созвездие. Какое именно, узнаешь, когда соберёшь.'),
     el('p', { class: 'hint' }, START_HINT),
     el('div', { class: 'row' }, go1),
@@ -305,31 +318,108 @@ function showStart(): void {
   show(nodes, h);
 }
 
-/** Первый вход: небо темнеет, звёзды проступают по одной, холмы поднимаются, затем заголовок. */
+/** Переключатель «Со звуком» прямо под заголовком входа; по умолчанию выключен. */
+function soundSwitch(): HTMLElement {
+  const b = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(sound.on) },
+    el('span', { class: 'knob', 'aria-hidden': 'true' }), 'Со звуком');
+  b.onclick = () => {
+    setSound(!sound.on);
+    syncSound();
+    if (sound.on) chime(2);
+  };
+  return b;
+}
+
+/** Заголовок собирается из пыли: буквы слетаются с разных сторон и проступают из размытия. */
+function dust(h: HTMLElement): gsap.core.Timeline {
+  const text = h.textContent ?? '';
+  h.textContent = '';
+  const letters: HTMLElement[] = [];
+  for (const word of text.split(' ')) {
+    if (h.childNodes.length) h.append(' ');
+    const w = el('span', { class: 'word' });
+    for (const ch of word) {
+      const l = el('span', { class: 'dust' }, ch);
+      letters.push(l);
+      w.append(l);
+    }
+    h.append(w);
+  }
+  const tl = gsap.timeline();
+  letters.forEach((l, k) => {
+    const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 140;
+    tl.fromTo(l,
+      { opacity: 0, x: Math.cos(a) * r, y: Math.sin(a) * r * 0.6, scale: 0.3, filter: 'blur(8px)' },
+      { opacity: 1, x: 0, y: 0, scale: 1, filter: 'blur(0px)', duration: 1.1, ease: 'expo.out', clearProps: 'transform,filter' },
+      0.03 * k + Math.random() * 0.15);
+  });
+  return tl;
+}
+
+/**
+ * Первый вход: чёрное небо и одна точка света. Касание (или 4 секунды тишины): вспышка,
+ * рождаются звёзды, камера опускается к реке, из пыли собирается заголовок. Всего до 6 секунд.
+ * Повторный вход: короткая версия на секунду.
+ */
 function intro(): void {
   const { h, nodes } = startNodes();
   stage.replaceChildren(...nodes);
+  const top = $('top');
   if (motion.reduced) {
     sky.t = 1;
-    gsap.from([stage, wrap], { opacity: 0, duration: 0.4 });
+    gsap.from([stage, wrap], { opacity: 0, duration: 0.3 });
+    return;
+  }
+  if (hadPlace || storage.get('z42:seen', 0)) {
+    sky.t = 1;
+    sky.intro = 0.3;
+    gsap.to(sky, { intro: 1, duration: 1, ease: 'power1.out' });
+    gsap.from([stage, wrap, top], { opacity: 0, duration: 0.6, stagger: 0.1 });
     return;
   }
   sky.t = SKY_PRE_INTRO;
   sky.intro = 0;
   sky.hills = 0;
-  gsap.set(stage, { opacity: 0 });
-  gsap.set(wrap, { opacity: 0 });
-  const tl = gsap.timeline();
-  tl.to(sky, { t: 1, duration: 2.5, ease: 'sine.inOut' }, 0)
-    .to(sky, { intro: 1, duration: 1.7, ease: 'none' }, 0.25)
-    .to(sky, { hills: 1, duration: 1.3, ease: 'power3.out' }, 0.15)
-    .to(wrap, { opacity: 1, duration: 0.8 }, 1.1)
-    .set(stage, { opacity: 1 }, 1.75)
-    .add(reveal(nodes.filter((n) => n !== h), h), 1.75)
-    .add(() => bridgeLights(), 1.6);
-  playScene(tl, true).then(() => {
-    if (!sound.on && !motion.reduced) gsap.fromTo(soundBtn, { rotate: -14 }, { rotate: 0, duration: 1.1, ease: 'elastic.out(1.6, .3)', delay: 0.6, clearProps: 'transform' });
-  });
+  gsap.set([stage, wrap, top], { opacity: 0 });
+  // чёрное небо: завеса над миром, пока не коснулись звезды
+  const veil = el('div', { class: 'veil', 'aria-hidden': 'true' });
+  document.body.append(veil);
+  const seed = el('button', { type: 'button', class: 'seed' }, el('span', { class: 'seed-dot', 'aria-hidden': 'true' }), el('span', { class: 'seed-cap' }, 'Коснись звезды'));
+  document.body.append(seed);
+  gsap.fromTo(seed, { opacity: 0 }, { opacity: 1, duration: 1.2, ease: 'sine.out' });
+  let begun = false;
+  const begin = () => {
+    if (begun) return;
+    begun = true;
+    clearTimeout(auto);
+    storage.set('z42:seen', 1);
+    // вспышка от звезды, сама точка растворяется
+    const flash = el('div', { class: 'flash', 'aria-hidden': 'true' });
+    document.body.append(flash);
+    gsap.fromTo(flash, { opacity: 0.9 }, { opacity: 0, duration: 0.9, ease: 'power2.out', onComplete: () => flash.remove() });
+    gsap.to(seed, { opacity: 0, scale: 1.6, duration: 0.5, ease: 'power2.out', onComplete: () => seed.remove() });
+    chime(4);
+    const tl = gsap.timeline();
+    // звёзды проступают сквозь редеющую темноту, потом темнота уходит вниз: камера опускается к реке
+    tl.to(veil, { opacity: 0.45, duration: 0.9, ease: 'power1.out' }, 0)
+      .to(veil, { yPercent: 100, duration: 2.2, ease: 'power2.inOut' }, 0.8)
+      .add(() => veil.remove(), 3.1)
+      .to(sky, { intro: 1, duration: 1.5, ease: 'power2.out' }, 0.05)
+      .to(sky, { t: 1, duration: 3.1, ease: 'sine.inOut' }, 0.15)
+      .to(sky, { hills: 1, duration: 1.5, ease: 'power3.out' }, 1.3)
+      .to(wrap, { opacity: 1, duration: 0.8 }, 2.2)
+      .set(stage, { opacity: 1 }, 2.3)
+      .add(dust(h), 2.3)
+      .add(reveal(nodes.filter((n) => n !== h)), 3.7)
+      .to(top, { opacity: 1, duration: 0.6 }, 4.1)
+      .add(() => bridgeLights(), 3.3);
+    playScene(tl, true).then(() => {
+      gsap.set([stage, wrap, top], { opacity: 1 });
+      veil.remove();
+    });
+  };
+  const auto = window.setTimeout(begin, 4000);
+  seed.addEventListener('click', begin);
 }
 
 function shortIntro(): void {
@@ -782,51 +872,121 @@ function showMap(): void {
   const h = el('h2', {}, 'Твоё небо');
   show([
     h,
-    el('p', { class: 'hint' }, 'Выбери созвездие, чтобы продолжить с него.'),
+    el('p', { class: 'hint' }, 'Поверни небо пальцем и коснись мира, чтобы влететь в него. Или выбери созвездие в списке.'),
     pickList(),
     el('div', { class: 'row' }, btn('Вернуться к вопросу', () => go('q'))),
     copyRow(),
   ], h, 0.5);
 }
 
+/** Кнопка «Сохранить своё небо»: PNG с созвездиями, без ответов. */
+function saveRow(): HTMLElement {
+  const msg = el('p', { class: 'save-msg', role: 'status' });
+  const b = btn('Сохранить своё небо', async () => {
+    b.disabled = true;
+    msg.textContent = '';
+    try {
+      const { saveSky } = await import('./skyshot');
+      const ok = await saveSky(place.done);
+      msg.textContent = ok ? 'Картинка сохранена.' : 'Не получилось сохранить картинку.';
+    } catch {
+      msg.textContent = 'Не получилось сохранить картинку.';
+    }
+    b.disabled = false;
+  });
+  b.id = 'saveSky';
+  return el('div', { class: 'save-sky' }, el('div', { class: 'row' }, b), msg);
+}
+
+/** Цвет света в финале: выбранный в q04. Чёрный в сложении света пропадает. */
+function finaleColor(): string {
+  const a = answers['q04'];
+  const c = COLORS.find((x) => x[0] === (a && a.v));
+  if (!c) return '#ffd9a8';
+  return c[0] === 'Чёрный' ? '#7d6fd6' : c[1];
+}
+
+/**
+ * Финал. Все звёзды: созвездия поднимаются, проходят парадом, сеть вспыхивает цветом из q04,
+ * рассвет, звёзды улетают фонариками, затем заголовок. Не все: короче и спокойнее.
+ * Кнопки сохранения доступны сразу, заголовок и текст приходят в конце.
+ */
 function showEnd(play: boolean): void {
   const n = litCount();
-  const h = el('h1', {}, n === 42 ? 'Небо собрано' : 'Почти всё небо');
-  const nodes: HTMLElement[] = [
-    h,
-    el('p', { class: 'lead' }, n === 42 ? 'Все звёзды горят. Спасибо, что рассказала.' : `Зажжено звёзд: ${n}. Можно вернуться к пропущенным: нажми на созвездие.`),
-  ];
-  if (n < 42) nodes.push(pickList());
-  nodes.push(copyRow());
+  const full = n === 42;
+  const h = el('h1', {}, full ? 'Небо собрано' : 'Почти всё небо');
+  const lead = el('p', { class: 'lead' }, full ? 'Все звёзды горят. Спасибо, что рассказала.' : `Зажжено звёзд: ${n}. Можно вернуться к пропущенным: нажми на созвездие.`);
+  const toyHint = el('p', { class: 'hint toy-hint' }, 'Коснись неба, чтобы запустить фонарик. Смахни, чтобы поднять птиц.');
+  const head: HTMLElement[] = [h, lead];
+  if (!full) head.push(pickList());
+  if (!motion.reduced) head.push(toyHint);
+  const tail = [saveRow(), copyRow()];
+  const nodes = [...head, ...tail];
   H.paint(-1, place.done);
+  H.setPickable(!full);
+  const done = () => {
+    stage.classList.remove('quiet-end');
+    toyOn(true);
+  };
   if (!play) {
+    sky.home = true;
     setSky(SKY_DAWN, 0);
     H.camera('world', 0);
     H.showLinks();
+    H.fadeStars(0.6, 0);
     show(nodes, h);
+    done();
     return;
   }
+  gsap.killTweensOf(stage);
+  gsap.set(stage, { opacity: 1, y: 0 });
   stage.replaceChildren(...nodes);
-  gsap.set(nodes, { opacity: 0 });
-  gsap.set(stage, { opacity: 0, y: 14 });
+  // пока идёт финал, видны только кнопки сохранения
+  stage.classList.add('quiet-end');
+  gsap.from(tail, { opacity: 0, y: 10, duration: 0.5, delay: 0.6, stagger: 0.1, clearProps: 'transform' });
   scrollTo({ top: 0, behavior: motion.reduced ? 'auto' : 'smooth' });
+  if (motion.reduced) {
+    sky.home = true;
+    setSky(SKY_DAWN, 0.6);
+    H.camera('world', 0);
+    H.finale(full, finaleColor());
+    done();
+    reveal(head.filter((x) => x !== h), h);
+    return;
+  }
   const tl = gsap.timeline();
-  tl.to(stage, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 3.4);
-  tl.add(() => setSky(SKY_DAWN, 4.2), 0);
   tl.add(() => { H.camera('world', 1.2); }, 0);
-  tl.add(H.finale(), 0);
-  tl.add(() => { rain(3.2); chord(); }, 1.5);
-  tl.add(() => { bridgeLights(); dombra(2); }, 3.2);
+  const fin = H.finale(full, finaleColor());
+  tl.add(fin, 0);
+  tl.add(() => chord(), 0.8);
+  const net = fin.duration();
+  // 4. рассвет и солнечная дорожка; звёзды становятся фонариками и улетают
+  const dawn = full ? net - 1.2 : net - 0.8;
   tl.add(() => {
-    gsap.set(nodes, { opacity: 1 });
-    reveal(nodes.filter((x) => x !== h), h);
-  }, 3.6);
-  tl.to({}, { duration: 2 }, 4);
+    sky.home = true;
+    setSky(SKY_DAWN, full ? 5 : 4);
+  }, dawn);
+  tl.add(() => {
+    const pts = H.litPoints();
+    pts.forEach((p, k) => lantern(p.x, p.y, (k / pts.length) * (full ? 2.4 : 1.8) + Math.random() * 0.3));
+  }, dawn + 1.4);
+  tl.add(H.fadeStars(0.6, 2.4), dawn + 1.5);
+  tl.add(() => { rain(2.4); bridgeLights(); }, dawn + 1.2);
+  // 5. заголовок
+  const titleAt = dawn + (full ? 4.2 : 3.4);
+  tl.add(() => {
+    stage.classList.remove('quiet-end');
+    reveal(head.filter((x) => x !== h), h);
+    dombra(2);
+  }, titleAt);
+  tl.to({}, { duration: 1.2 }, titleAt);
   playScene(tl, true).then(() => {
-    gsap.set(stage, { opacity: 1, y: 0 });
+    stage.classList.remove('quiet-end');
+    sky.home = true;
     gsap.killTweensOf(sky, 't');
-    if (scene == null && sky.t < SKY_DAWN) setSky(SKY_DAWN, 1.2);
+    if (sky.t < SKY_DAWN) setSky(SKY_DAWN, 1.2);
     H.showLinks();
+    done();
   });
 }
 
