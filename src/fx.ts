@@ -77,6 +77,22 @@ export function burst(x: number, y: number, n = 22): void {
   rings.push({ x, y, age: -0.08, life: 0.7, r: 26 });
 }
 
+/** Маленькая россыпь искр: от касания неба или от набора текста. */
+export function twinkle(x: number, y: number, n = 6, spread = 60): void {
+  if (motion.reduced) return;
+  for (let i = 0; i < n; i++) {
+    const a = rand(-Math.PI, 0);
+    const sp = rand(spread * 0.3, spread);
+    sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.4, 0.9), age: 0, size: rand(3, 6), warm: Math.random() < 0.4, drag: 2.4 });
+  }
+}
+
+/** Кольцо света там, где коснулись. */
+export function ring(x: number, y: number, r = 34): void {
+  if (motion.reduced) return;
+  rings.push({ x, y, age: 0, life: 0.6, r });
+}
+
 export function rain(seconds: number): void {
   if (motion.reduced) return;
   rainUntil = performance.now() / 1000 + seconds;

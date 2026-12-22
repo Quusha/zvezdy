@@ -63,9 +63,20 @@ document.addEventListener('visibilitychange', () => {
 
 /** Наклон неба вслед за пальцем или курсором: значения -1..1, сглаженные. */
 export const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+/** Последнее положение и скорость пальца или курсора в пикселях экрана. */
+export const pointer = { x: -999, y: -999, vx: 0, vy: 0, t: 0 };
 function point(x: number, y: number) {
   tilt.tx = (x / innerWidth) * 2 - 1;
   tilt.ty = (y / innerHeight) * 2 - 1;
+  const now = performance.now();
+  const dt = Math.max(16, now - pointer.t) / 1000;
+  if (pointer.x > -999) {
+    pointer.vx = pointer.vx * 0.5 + ((x - pointer.x) / dt) * 0.5;
+    pointer.vy = pointer.vy * 0.5 + ((y - pointer.y) / dt) * 0.5;
+  }
+  pointer.x = x;
+  pointer.y = y;
+  pointer.t = now;
 }
 addEventListener('pointermove', (e) => point(e.clientX, e.clientY), { passive: true });
 addEventListener('touchmove', (e) => e.touches[0] && point(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
@@ -74,6 +85,8 @@ onFrame((_, dt) => {
     tilt.x = tilt.y = 0;
     return;
   }
+  pointer.vx *= Math.exp(-dt * 4);
+  pointer.vy *= Math.exp(-dt * 4);
   const k = 1 - Math.exp(-dt * 2.2);
   tilt.x += (tilt.tx - tilt.x) * k;
   tilt.y += (tilt.ty - tilt.y) * k;

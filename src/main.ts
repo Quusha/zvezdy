@@ -12,10 +12,10 @@ import {
 } from './store';
 import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
 import { clamp, motion, startLoop } from './motion';
-import { initScene, setSky, sky, colorWave, shootingStar, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
-import { burst, finishFlights, flySpark, initFx, rain } from './fx';
+import { initScene, setSky, sky, colorWave, shootingStar, sceneHit, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO } from './scene';
+import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
 import * as H from './heavens';
-import { chime, chord, setSound, sound } from './audio';
+import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage');
@@ -129,6 +129,26 @@ function header(): void {
   $('mapBtn').hidden = v === 'start' || v === 'map' || v === 'end';
   $('where').textContent =
     v === 'q' ? `${GROUPS[q.group].name}: ${q.star + 1} из 7` : v === 'start' ? '42 вопроса, 6 созвездий' : `Звёзд зажжено: ${litCount()} из 42`;
+  dots(v === 'q' ? q : null);
+}
+
+/** Семь точек под названием созвездия: горят отвеченные, мерцает текущая. */
+function dots(q: FlatQuestion | null): void {
+  const box = $('dots');
+  if (!q) {
+    box.replaceChildren();
+    return;
+  }
+  const base = q.group * 7;
+  if (box.dataset.g !== String(q.group) || box.children.length !== 7) {
+    box.dataset.g = String(q.group);
+    box.replaceChildren(...[0, 1, 2, 3, 4, 5, 6].map(() => el('i')));
+    if (!motion.reduced) gsap.from(box.children, { scale: 0, opacity: 0, duration: 0.4, stagger: 0.05, ease: 'back.out(3)', clearProps: 'all' });
+  }
+  [...box.children].forEach((d, k) => {
+    d.classList.toggle('lit', isLit(base + k));
+    d.classList.toggle('now', k === q.star);
+  });
 }
 
 // ---------- появление текста ----------
@@ -273,8 +293,11 @@ function intro(): void {
     .to(sky, { hills: 1, duration: 1.3, ease: 'power3.out' }, 0.15)
     .to(wrap, { opacity: 1, duration: 0.8 }, 1.1)
     .set(stage, { opacity: 1 }, 1.75)
-    .add(reveal(nodes.filter((n) => n !== h), h), 1.75);
-  playScene(tl, true);
+    .add(reveal(nodes.filter((n) => n !== h), h), 1.75)
+    .add(() => bridgeLights(), 1.6);
+  playScene(tl, true).then(() => {
+    if (!sound.on && !motion.reduced) gsap.fromTo(soundBtn, { rotate: -14 }, { rotate: 0, duration: 1.1, ease: 'elastic.out(1.6, .3)', delay: 0.6, clearProps: 'transform' });
+  });
 }
 
 function shortIntro(): void {
@@ -317,7 +340,19 @@ function showQuestion(q: FlatQuestion): void {
     const choice = Array.isArray(d.v) ? d.v.length / 3 : d.v != null ? 1 : 0;
     const e = clamp(0.22 + Math.log(1 + len) / Math.log(500) * 0.78 + choice * 0.4);
     ember.style.setProperty('--e', e.toFixed(2));
+    // искра у поля роняет огоньки, пока пишешь
+    if (persist && len > typed) {
+      const now = performance.now();
+      if (now - lastSpark > 260 && ember.isConnected) {
+        lastSpark = now;
+        const r = ember.getBoundingClientRect();
+        twinkle(r.left + r.width / 2, r.top + r.height / 2, 2, 46);
+      }
+    }
+    typed = len;
   };
+  let typed = (d.t ?? '').trim().length;
+  let lastSpark = 0;
   next.onclick = () => step(q.index);
 
   const note = (ph: string) => {
@@ -358,6 +393,7 @@ function showQuestion(q: FlatQuestion): void {
         update();
         if (d.v != null) {
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.95 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
+          sparkleOn(b);
           if (isColor) colorWave(COLORS[n][1]);
         }
       });
@@ -388,6 +424,7 @@ function showQuestion(q: FlatQuestion): void {
           if (list.length > 2) list.shift();
           list.push(t);
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.93 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
+          sparkleOn(b);
         }
         sync();
         update();
@@ -404,6 +441,11 @@ function showQuestion(q: FlatQuestion): void {
   const row = el('div', { class: 'row' }, next);
   if (q.index > 0) row.append(btn('Назад', () => stepped !== q.index && go('q', q.index - 1), 'quiet'));
   show([h, box, row], h);
+}
+
+function sparkleOn(b: HTMLElement): void {
+  const r = b.getBoundingClientRect();
+  twinkle(r.left + r.width * (0.2 + Math.random() * 0.6), r.top + 4, 5, 70);
 }
 
 function scaleWidget(q: FlatQuestion, d: Draft, changed: () => void): HTMLElement {
@@ -543,7 +585,7 @@ function showGroup(g: number, play: boolean): void {
   gsap.set(nodes, { opacity: 0 });
   const tl = gsap.timeline();
   tl.add(H.completeScene(g), 0);
-  tl.add(() => chord(), 0.15);
+  tl.add(() => dombra(g), 0.15);
   tl.set(nodes, { opacity: 1 }, 1.2);
   tl.add(reveal(nodes.filter((n) => n !== h), h), 1.2);
   playScene(tl).then(() => {
@@ -641,6 +683,7 @@ function showEnd(play: boolean): void {
   tl.add(() => { H.camera('world', 1.2); }, 0);
   tl.add(H.finale(), 0);
   tl.add(() => { rain(3.2); chord(); }, 1.5);
+  tl.add(() => { bridgeLights(); dombra(2); }, 3.2);
   tl.set(nodes, { opacity: 1 }, 3.6);
   tl.add(reveal(nodes.filter((x) => x !== h), h), 3.6);
   tl.to({}, { duration: 2 }, 4);
@@ -651,6 +694,42 @@ function showEnd(play: boolean): void {
     H.showLinks();
   });
 }
+
+// ---------- касания пейзажа ----------
+
+let taps: number[] = [];
+function sceneTap(e: MouseEvent): void {
+  if (scene) return;
+  const x = e.clientX, y = e.clientY;
+  const what = sceneHit(x, y);
+  if (what === 'yurt') {
+    hearthGlow();
+    hearth();
+    twinkle(x, y - 10, 8, 50);
+    return;
+  }
+  if (what === 'bridge') {
+    bridgeLights();
+    bridgeRun();
+    return;
+  }
+  ring(x, y, 26);
+  twinkle(x, y, 5, 55);
+  tink();
+  const now = performance.now();
+  taps = taps.filter((t) => now - t < 1600);
+  taps.push(now);
+  if (taps.length >= 3) {
+    taps = [];
+    shootingStar();
+  }
+}
+
+// касание основной кнопки оставляет кольцо света
+addEventListener('pointerdown', (e) => {
+  const b = (e.target as HTMLElement).closest?.('button');
+  if (b && !b.classList.contains('quiet') && !b.closest('.opts,.tags,.cols,.picklist')) ring(e.clientX, e.clientY, 30);
+}, { passive: true });
 
 // ---------- клавиатура на телефоне ----------
 
@@ -686,6 +765,7 @@ function gate(): void {
 
 function boot(): void {
   initScene($('scene') as HTMLCanvasElement);
+  $('scene').addEventListener('click', sceneTap);
   initFx($('fx') as HTMLCanvasElement);
   H.initHeavens(svg, pickGroup);
   document.body.append(el('div', { class: 'skip-tip', 'aria-hidden': 'true' }, 'Коснись, чтобы пропустить'));

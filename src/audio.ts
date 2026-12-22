@@ -57,3 +57,73 @@ export function chord(): void {
   if (!sound.on) return;
   [0, 2, 4, 6].forEach((n, i) => bell(NOTES[n], i * 0.12, 0.6));
 }
+
+/** Щипок струны: короткий пилообразный звук через мягкий фильтр, как у домбры. */
+function pluck(freq: number, when = 0, gain = 1, len = 1.1): void {
+  const a = ctx();
+  if (!a || !master) return;
+  const t = a.currentTime + when;
+  const o = a.createOscillator();
+  const o2 = a.createOscillator();
+  const f = a.createBiquadFilter();
+  const g = a.createGain();
+  o.type = 'sawtooth';
+  o2.type = 'triangle';
+  o.frequency.value = freq;
+  o2.frequency.value = freq * 1.003;
+  f.type = 'lowpass';
+  f.Q.value = 2;
+  f.frequency.setValueAtTime(freq * 9, t);
+  f.frequency.exponentialRampToValueAtTime(freq * 1.6, t + 0.25);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.32 * gain, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(f);
+  o2.connect(f);
+  f.connect(g).connect(master);
+  o.start(t);
+  o2.start(t);
+  o.stop(t + len + 0.05);
+  o2.stop(t + len + 0.05);
+}
+
+// две струны домбры строятся в кварту: ре и соль
+const D = 293.66;
+const SCALE = [1, 9 / 8, 4 / 3, 3 / 2, 5 / 3, 2, 9 / 4, 8 / 3];
+
+/** Короткий наигрыш: двойные удары по двум струнам, как в кюе. */
+export function dombra(phrase = 0): void {
+  if (!sound.on) return;
+  const tunes = [
+    [0, 2, 3, 2, 4, 3, 2, 0],
+    [3, 4, 5, 4, 3, 2, 3, 0],
+    [2, 3, 5, 6, 5, 3, 4, 2, 0],
+  ];
+  const tune = tunes[phrase % tunes.length];
+  let at = 0;
+  tune.forEach((n, i) => {
+    const f = D * SCALE[n];
+    pluck(f, at, 0.9);
+    pluck(D * (4 / 3), at, 0.25, 0.6); // открытая струна гудит в ответ
+    if (i % 2 === 0) pluck(f, at + 0.11, 0.45, 0.5);
+    at += i === tune.length - 2 ? 0.42 : 0.24;
+  });
+}
+
+/** Тёплый аккорд у юрты. */
+export function hearth(): void {
+  if (!sound.on) return;
+  [0, 3, 5].forEach((n, i) => pluck(D * SCALE[n] / 2, i * 0.05, 0.7, 1.6));
+}
+
+/** Огни моста пробегают звенящей гаммой. */
+export function bridgeRun(): void {
+  if (!sound.on) return;
+  [0, 1, 2, 3, 4, 5, 6].forEach((n, i) => bell(NOTES[n], i * 0.17, 0.35));
+}
+
+/** Тихий звон снежинки от касания неба. */
+export function tink(): void {
+  if (!sound.on) return;
+  bell(NOTES[Math.floor(Math.random() * NOTES.length)] * 2, 0, 0.25);
+}
