@@ -2,7 +2,7 @@
 // Водить пальцем по небу: облако под ним наливается светом. Отпустить: молния
 // рисует ветвистый узор, каждый раз новый. Проиграть нельзя, «Дальше» видна всегда.
 
-import { motion, onFrame } from '../motion';
+import { haptic, motion, onFrame } from '../motion';
 import { bridgeLights } from '../scene';
 import { engineOn, worldCharge, worldFlash, worldTap } from '../world';
 import { chime } from '../audio';
@@ -110,7 +110,7 @@ function release(x: number, y: number, k: number): void {
   if (worldTap(tx, ty) === 'bridge' && !engineOn()) bridgeLights();
   if (k > 0.7) bridgeLights();
   chime(Math.floor(rnd(0, 7)));
-  navigator.vibrate?.(12);
+  haptic(12);
 }
 
 function frame(_t: number, dt: number): void {

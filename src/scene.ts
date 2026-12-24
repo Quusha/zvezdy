@@ -355,6 +355,7 @@ function hillY(k: number, x: number): number {
   return pts[i] + (pts[i + 1] - pts[i]) * (f - i);
 }
 
+let moon: { x: number; y: number; r: number } | null = null;
 function moonPos(p: Pal, tx: number): { x: number; y: number; r: number } {
   const u = clamp((sky.t - 2) / 3.5);
   return { x: W * (0.18 + 0.64 * u) + tx * 3, y: H * (0.2 - 0.09 * Math.sin(Math.PI * u)), r: clamp(Math.min(W, H) * 0.032, 12, 26) * (0.9 + 0.1 * p.moon) };
@@ -459,7 +460,7 @@ function draw(t: number, dt: number): void {
   }
 
   // луна
-  let moon: { x: number; y: number; r: number } | null = null;
+  moon = null;
   if (p.moon > 0.02) {
     moon = moonPos(p, tx);
     const { x, y, r } = moon;
@@ -935,6 +936,12 @@ export function sceneHit(x: number, y: number): 'yurt' | 'bridge' | 'sky' {
   if (inBox(yurtBox)) return 'yurt';
   if (inBox(bridgeBox)) return 'bridge';
   return 'sky';
+}
+
+/** Где на canvas-сцене луна или мост. */
+export function sceneAnchor(name: 'moon' | 'bridge'): { x: number; y: number; r: number; w: number } | null {
+  if (name === 'moon') return moon ? { x: moon.x, y: moon.y, r: moon.r, w: moon.r * 2 } : null;
+  return { x: bridgeBox.x + bridgeBox.w / 2, y: bridgeBox.y + bridgeBox.h / 2, r: bridgeBox.h / 2, w: bridgeBox.w };
 }
 
 /** Фигура созвездия ожила: мир показывает свою часть сцены. */

@@ -372,6 +372,9 @@ export function createStorm(common: Record<string, { value: unknown }>): World {
         .to(own, { flash: 0.85 * k, duration: 0.05 })
         .to(own, { flash: 0, duration: 0.6, ease: 'power2.out' });
     },
+    anchor(name: 'moon' | 'bridge') {
+      return name === 'bridge' ? { x: (b0 + b1) / 2 + bridge.position.x, y: deck - ph / 2 - bridge.position.y, r: ph / 2, w: b1 - b0 } : null;
+    },
     tap(x: number, y: number) {
       const ox = bridge.position.x, oy = -bridge.position.y;
       if (x > b0 + ox && x < b1 + ox && y > deck - ph - 14 + oy && y < deck + 14 + oy) {

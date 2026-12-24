@@ -107,6 +107,9 @@ main {
   overflow-x: clip;
 }
 main > * { pointer-events: auto; }
+/* пустое место шапки не закрывает небо: под ним бывает луна */
+main > header { pointer-events: none; }
+main > header button { pointer-events: auto; }
 main > .slot { pointer-events: none; height: var(--slot); flex: none; transition: height 0s; position: relative; }
 /* сценка вопроса с запасом по краям, чтобы свечение не обрезалось */
 .vig { position: absolute; inset: -18px -14px; width: calc(100% + 28px); height: calc(100% + 36px); visibility: hidden; opacity: 0; pointer-events: none; }
@@ -301,7 +304,7 @@ h1 .word { display: inline-block; white-space: nowrap; }
 h1 .dust { display: inline-block; }
 
 /* переключатель «Со звуком» */
-.switch { display: inline-flex; align-items: center; gap: 10px; margin: 14px 0 2px; padding: 6px 14px 6px 6px; min-height: 40px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); color: var(--soft); font-size: 15px; box-shadow: none; }
+.switch { display: inline-flex; align-items: center; gap: 10px; margin: 14px 0 2px; padding: 6px 14px 6px 6px; min-height: 44px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); color: var(--soft); font-size: 15px; box-shadow: none; }
 .switch .knob { position: relative; width: 38px; height: 22px; border-radius: 999px; background: rgba(255, 255, 255, .16); transition: background .25s; }
 .switch .knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff3ea; transition: transform .25s cubic-bezier(.3, 1.4, .5, 1); }
 .switch[aria-checked='true'] .knob { background: #ffb89a; }
@@ -332,3 +335,21 @@ html .stage.quiet-end { background: transparent; box-shadow: none; -webkit-backd
 #heavens.wait .st:not(.lit) .ring { animation: wait 3.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
 @keyframes wait { 0%, 100% { opacity: .15; } 50% { opacity: .7; } }
 @media (prefers-reduced-motion: reduce) { #heavens.wait .st:not(.lit) .ring { animation: none; opacity: .4; } }
+
+/* ---------- секреты ---------- */
+.secrets { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 1; }
+button.secret { position: absolute; top: 0; left: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; transition: none; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+button.secret[hidden] { display: none; }
+button.secret:hover, button.secret:active { background: none; box-shadow: none; }
+.secret canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+/* мост нажимают на самом мосту, кнопка нужна только клавиатуре */
+.secret[data-secret='bridge']:not(.free) { pointer-events: none; }
+.secret-sky { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.toast { position: fixed; top: calc(92px + var(--safe-t)); left: 50%; z-index: 6; margin: 0; padding: 10px 18px; border-radius: 999px; background: rgba(16, 14, 44, .78); border: 1px solid rgba(255, 228, 120, .45); color: #fff3ea; font-size: 16px; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -8px); transition: opacity .4s, transform .4s; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+#heavens .sec { opacity: 0; transition: opacity .6s; }
+#heavens .sec.on { opacity: 1; }
+#heavens .sec-halo { fill: url(#halo); }
+#heavens .sec-core { fill: #ffe478; }
+.switch + .tilt-msg:empty { display: none; }
+.switch + .switch { margin-top: -6px; }

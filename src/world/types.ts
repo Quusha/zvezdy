@@ -19,6 +19,9 @@ export interface FrameCtx {
   sky: Sky;
 }
 
+/** Точка мира на экране: центр, радиус и ширина. */
+export interface Anchor { x: number; y: number; r: number; w: number }
+
 export interface World {
   group: Group;
   /** что скрыть при отрисовке отражения в воде */
@@ -37,6 +40,8 @@ export interface World {
   charge?(x: number, y: number, k: number): void;
   /** активность: удар молнии освещает облака вокруг точки */
   flash?(x: number, y: number, k: number): void;
+  /** где на экране луна или мост: к ним привязаны секреты */
+  anchor?(name: 'moon' | 'bridge'): Anchor | null;
   /** где на экране созвездие: оттуда бьёт его молния */
   setFocus?(r: { x: number; y: number; w: number; h: number } | null): void;
   resize(w: number, h: number): void;

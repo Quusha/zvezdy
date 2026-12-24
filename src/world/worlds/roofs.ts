@@ -202,6 +202,10 @@ export function createRoofs(common: Record<string, { value: unknown }>): World {
       H = h;
       build();
     },
+    anchor(name) {
+      const c = moon.uniforms.uC.value as Vector2, r = moon.uniforms.uR.value as number;
+      return name === 'moon' ? { x: c.x + far.position.x, y: c.y - far.position.y, r, w: r * 2 } : null;
+    },
     tap(x, y) {
       const cx = cat.position.x + front.position.x, cy = cat.position.y - front.position.y;
       return Math.abs(x - cx) < s && y > cy - s * 1.4 && y < cy + 6 ? 'yurt' : 'sky';

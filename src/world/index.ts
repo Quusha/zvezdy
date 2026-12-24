@@ -3,9 +3,10 @@
 
 import gsap from 'gsap';
 import { motion, onFrame, quality, setTier } from '../motion';
-import { pauseScene, sceneHit, setSceneFocus, sky } from '../scene';
+import { pauseScene, sceneAnchor, sceneHit, setSceneFocus, sky } from '../scene';
 import { css, mixLab, paletteAt } from './palette';
 import type { Engine } from './engine';
+import type { Anchor } from './types';
 
 let eng: Engine | null = null;
 let canvasEl: HTMLCanvasElement | null = null;
@@ -57,6 +58,11 @@ export async function startWorld(canvas: HTMLCanvasElement): Promise<void> {
 export function worldTap(x: number, y: number): 'yurt' | 'bridge' | 'sky' {
   if (eng) return eng.tap(x, y) ?? 'sky';
   return sceneHit(x, y);
+}
+
+/** Где сейчас луна или мост; null, если их не видно. */
+export function worldAnchor(name: 'moon' | 'bridge'): Anchor | null {
+  return eng ? eng.anchor(name) : sceneAnchor(name);
 }
 
 /** Облако под пальцем наливается светом. Без трёхмерного неба ничего не делает. */

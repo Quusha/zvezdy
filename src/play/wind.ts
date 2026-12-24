@@ -1,6 +1,7 @@
 // Активность шестого мира: «Смахни, чтобы поймать ветер».
 // Смахивание надувает парус, кораблик идёт сквозь звёзды, каждая задетая звенит.
 
+import { haptic } from '../motion';
 import { chime, chord } from '../audio';
 import { hearthGlow } from '../scene';
 import { CREAM, GOLD, LILAC, PEACH, Parts, TAU, clamp, dot, glow, rgba, rnd, spark } from '../vig/kit';
@@ -77,7 +78,7 @@ const s = surface({
       if (st.hit < 0.2 && Math.abs(st.x - ship.x) < ship.s * 0.45 && st.y > top - 6 && Math.abs(ship.v) > 20) {
         st.hit = 1;
         chime(st.n);
-        navigator.vibrate?.(8);
+        haptic(10);
         for (let k = 0; k < 8; k++) {
           const a = rnd(0, TAU);
           sparks.add({ x: st.x, y: st.y, vx: Math.cos(a) * rnd(20, 60), vy: Math.sin(a) * rnd(20, 60), max: 0.8, r: rnd(1, 2), rgb: GOLD });

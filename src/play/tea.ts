@@ -2,6 +2,7 @@
 // Пять пиал в ряд над панелью. Держишь палец над пиалой: из чайника льётся чай.
 // Полная пиала звенит своей нотой, пять полных звучат аккордом, пар становится огоньками.
 
+import { haptic } from '../motion';
 import { chime, chord } from '../audio';
 import { bridgeLights, hearthGlow } from '../scene';
 import { CREAM, GOLD, PEACH, Parts, TAU, clamp, dot, glow, rgba, rnd } from '../vig/kit';
@@ -166,7 +167,7 @@ const s = surface({
           const i = cups.indexOf(target);
           chime([0, 1, 2, 4, 5][i]);
           hearthGlow();
-          navigator.vibrate?.(10);
+          haptic(10);
           if (cups.every((cup) => cup.fill >= 1)) chordAt = t + 0.5;
         }
       }

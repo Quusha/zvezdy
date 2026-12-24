@@ -2,6 +2,7 @@
 // Под пальцем огонёк. Кошка следит глазами, подходит, приседает и прыгает.
 // Если провести пальцем по кошке, она жмурится и мурлычет.
 
+import { haptic } from '../motion';
 import { purr, tink } from '../audio';
 import { hearthGlow } from '../scene';
 import { CREAM, GOLD, LILAC, MINT, Parts, TAU, clamp, dot, glow, rgba, rnd } from '../vig/kit';
@@ -155,7 +156,7 @@ const s = surface({
         purrAt = t;
         purr();
         hearthGlow();
-        navigator.vibrate?.([12, 30, 12, 30, 12]);
+        haptic([12, 30, 12, 30, 12]);
       }
       for (let i = 0; i < 3; i++) sparks.add({ x: cat.x + rnd(-cat.s, cat.s) * 0.5, y: cat.y - cat.s * rnd(0.4, 1.1), vy: -rnd(10, 25), vx: rnd(-8, 8), max: 1.2, r: rnd(1, 2), rgb: GOLD });
     }

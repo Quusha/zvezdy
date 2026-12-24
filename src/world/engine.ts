@@ -15,7 +15,7 @@ import { createFeast } from './worlds/feast';
 import { createRoofs } from './worlds/roofs';
 import { createDeep } from './worlds/deep';
 import { createVoyage } from './worlds/voyage';
-import type { World } from './types';
+import type { Anchor, World } from './types';
 
 type Maker = (common: Record<string, { value: unknown }>) => World;
 const MAKERS: Maker[] = [createStorm, createWinter, createFeast, createRoofs, createDeep, createVoyage];
@@ -32,6 +32,7 @@ ColorManagement.enabled = false;
 
 export interface Engine {
   tap(x: number, y: number): 'bridge' | 'yurt' | 'sky' | null;
+  anchor(name: 'moon' | 'bridge'): Anchor | null;
   setFocus(r: { x: number; y: number; w: number; h: number } | null): void;
   setCalm(k: number): void;
   charge(x: number, y: number, k: number): void;
@@ -265,6 +266,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
 
   return {
     tap: (x, y) => cur.w.tap(x, y),
+    anchor: (n) => cur.w.anchor?.(n) ?? null,
     setFocus(r) {
       sky.u.uFocus.value = r ? new Vector4(r.x, r.y, r.w, r.h) : new Vector4();
       focusR = r;

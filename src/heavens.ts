@@ -490,6 +490,12 @@ const conT = POS.map(([x, y]) => ({ x, y, s: 1, o: 1, z: 0 }));
 let dragged = false;
 let order = '';
 
+const secretLights: SVGGElement[][] = [];
+/** Найденные секреты: мир n >> 1, огонёк n & 1. */
+export function setSecrets(list: number[]): void {
+  secretLights.forEach((pair, w) => pair.forEach((s, k) => s.classList.toggle('on', list.includes(w * 2 + k))));
+}
+
 function isle(gi: number, con: SVGGElement, defs: SVGDefsElement): void {
   const id = 'isle' + gi;
   const rg = el('radialGradient', { id, cy: '0.35' }, defs);
@@ -502,6 +508,13 @@ function isle(gi: number, con: SVGGElement, defs: SVGDefsElement): void {
   el('path', { d: 'M8 86 q42 26 84 0 q-14 22 -42 30 q-28 -8 -42 -30 Z', class: 'rock' }, g);
   el('ellipse', { cx: 50, cy: 86, rx: 42, ry: 9, class: 'top', fill: GLOW[gi] }, g);
   el('path', { d: ISLE_ART[gi], class: 'mini-art' }, g);
+  // огоньки найденных секретов на краю острова
+  secretLights[gi] = [21, 79].map((x) => {
+    const s = el('g', { class: 'sec' }, g);
+    el('circle', { cx: x, cy: 88, r: 9, class: 'sec-halo' }, s);
+    el('circle', { cx: x, cy: 88, r: 2.3, class: 'sec-core' }, s);
+    return s;
+  });
 }
 
 /** Положение мира на небесной сфере и его проекция в координаты карты. */

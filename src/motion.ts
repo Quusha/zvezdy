@@ -97,8 +97,11 @@ export const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
 /** Последнее положение и скорость пальца или курсора в пикселях экрана. */
 export const pointer = { x: -999, y: -999, vx: 0, vy: 0, t: 0 };
 function point(x: number, y: number) {
-  tilt.tx = (x / innerWidth) * 2 - 1;
-  tilt.ty = (y / innerHeight) * 2 - 1;
+  // когда слои двигает наклон телефона, палец их не перетягивает
+  if (!sensor.live) {
+    tilt.tx = (x / innerWidth) * 2 - 1;
+    tilt.ty = (y / innerHeight) * 2 - 1;
+  }
   const now = performance.now();
   const dt = Math.max(16, now - pointer.t) / 1000;
   if (pointer.x > -999) {
@@ -122,6 +125,74 @@ onFrame((_, dt) => {
   tilt.x += (tilt.tx - tilt.x) * k;
   tilt.y += (tilt.ty - tilt.y) * k;
 });
+
+// ---------- наклон телефона ----------
+
+type Asking = { requestPermission?: () => Promise<'granted' | 'denied'> };
+const DOE = (window as { DeviceOrientationEvent?: Asking }).DeviceOrientationEvent;
+/** live: датчик присылает данные, и слои двигает он. */
+export const sensor = { on: false, live: false };
+/**
+ * iPhone и iPad отдают датчик только с разрешения, и просить его можно лишь по нажатию кнопки.
+ * Сам метод есть и в Chrome, но там датчик работает без вопроса, поэтому смотрим и на устройство.
+ */
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+export const tiltAsks = () => apple && typeof DOE?.requestPermission === 'function';
+
+let rest: { a: number; b: number } | null = null;
+let restAt = 0;
+function lean(e: DeviceOrientationEvent): void {
+  if (e.beta == null || e.gamma == null || motion.reduced) return;
+  // оси датчика привязаны к корпусу: на боку они меняются местами
+  const turn = screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0;
+  const [a, b] = turn === 90 ? [e.beta, -e.gamma] : turn === 270 || turn === -90 ? [-e.beta, e.gamma] : [e.gamma, e.beta];
+  const now = performance.now();
+  // как она держит телефон, то и есть покой: точка отсчёта медленно догоняет.
+  // большой скачок (перевернула экран, прошли через вертикаль) начинает отсчёт заново
+  if (!rest || Math.abs(a - rest.a) > 70 || Math.abs(b - rest.b) > 70) rest = { a, b };
+  const k = 1 - Math.exp(-Math.min(1, (now - restAt) / 1000) / 7);
+  restAt = now;
+  rest.a += (a - rest.a) * k;
+  rest.b += (b - rest.b) * k;
+  sensor.live = true;
+  tilt.tx = Math.max(-1, Math.min(1, (a - rest.a) / 20));
+  tilt.ty = Math.max(-1, Math.min(1, (b - rest.b) / 20));
+}
+
+function listenTilt(on: boolean): void {
+  if (on === sensor.on) return;
+  sensor.on = on;
+  if (on) addEventListener('deviceorientation', lean);
+  else {
+    removeEventListener('deviceorientation', lean);
+    sensor.live = false;
+    rest = null;
+    tilt.tx = tilt.ty = 0;
+  }
+}
+
+/** Нажатие кнопки «Двигать небо наклоном». Возвращает, двигается ли теперь небо. */
+export async function askTilt(on: boolean): Promise<boolean> {
+  if (on && DOE?.requestPermission) {
+    try {
+      if ((await DOE.requestPermission()) !== 'granted') return false;
+    } catch {
+      return false;
+    }
+  }
+  listenTilt(on);
+  return on;
+}
+// Android разрешения не требует; на компьютере датчика нет и событий не будет
+if (DOE && !tiltAsks() && matchMedia('(pointer: coarse)').matches) listenTilt(true);
+
+// ---------- виброотклик ----------
+
+/** Короткий отклик там, где он есть (Android). До первого касания браузер его не разрешает. */
+export function haptic(ms: number | number[] = 12): void {
+  if (motion.reduced || navigator.userActivation?.hasBeenActive === false) return;
+  navigator.vibrate?.(ms);
+}
 
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));

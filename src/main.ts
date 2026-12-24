@@ -11,13 +11,13 @@ import {
   sameContent, saveAnswers, saveDrafts, savePlace, stamp, type Draft, type View,
 } from './store';
 import { configured, enqueue, forgetKey, load, onAuthFail, onStatus, readKey, startSync } from './sync';
-import { clamp, motion, startLoop } from './motion';
+import { askTilt, clamp, haptic, motion, onFrame, sensor, startLoop, tiltAsks } from './motion';
 import { initScene, setSky, sky, colorWave, shootingStar, hearthGlow, bridgeLights, SKY_OF_GROUP, SKY_DAWN, SKY_PRE_INTRO, figurePulse } from './scene';
-import { setFocusRect, startWorld, worldTap } from './world';
+import { calm, setFocusRect, startWorld, worldAnchor, worldTap } from './world';
 import { burst, finishFlights, flySpark, initFx, rain, ring, twinkle } from './fx';
 import { lantern, toyOn } from './toy';
 import * as H from './heavens';
-import { bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
+import { ambience, bridgeRun, chime, chord, dombra, hearth, setSound, sound, tink } from './audio';
 import { hasVig, hideVig, initVig, poke, preload, showVig, sink, swirl, vigCenter } from './vig';
 import { hexLab, mixLab, skyMod } from './world/palette';
 import { ACTIVITY, hasPlay, playing, preloadPlay, startPlay, stopPlay } from './play';
@@ -135,7 +135,7 @@ onStatus((s) => {
 const soundBtn = $('soundBtn');
 const syncSound = () => {
   soundBtn.setAttribute('aria-pressed', String(sound.on));
-  document.querySelectorAll('.switch').forEach((b) => b.setAttribute('aria-checked', String(sound.on)));
+  document.querySelectorAll('.switch.snd').forEach((b) => b.setAttribute('aria-checked', String(sound.on)));
 };
 syncSound();
 soundBtn.onclick = () => {
@@ -306,6 +306,7 @@ function startNodes(): { h: HTMLElement; nodes: HTMLElement[] } {
   const nodes = [
     h,
     soundSwitch(),
+    ...tiltSwitch(),
     el('p', { class: 'lead' }, 'Небо пока пустое. Каждый твой ответ зажигает звезду, а семь звёзд складываются в созвездие. Какое именно, узнаешь, когда соберёшь.'),
     el('p', { class: 'hint' }, START_HINT),
     el('div', { class: 'row' }, go1),
@@ -320,7 +321,7 @@ function showStart(): void {
 
 /** Переключатель «Со звуком» прямо под заголовком входа; по умолчанию выключен. */
 function soundSwitch(): HTMLElement {
-  const b = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(sound.on) },
+  const b = el('button', { type: 'button', class: 'switch snd', role: 'switch', 'aria-checked': String(sound.on) },
     el('span', { class: 'knob', 'aria-hidden': 'true' }), 'Со звуком');
   b.onclick = () => {
     setSound(!sound.on);
@@ -328,6 +329,21 @@ function soundSwitch(): HTMLElement {
     if (sound.on) chime(2);
   };
   return b;
+}
+
+/** iPhone отдаёт датчик наклона только по нажатию. На остальных устройствах переключатель не нужен. */
+function tiltSwitch(): HTMLElement[] {
+  if (!tiltAsks() || motion.reduced) return [];
+  const msg = el('p', { class: 'hint tilt-msg', role: 'status' });
+  const b = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(sensor.on) },
+    el('span', { class: 'knob', 'aria-hidden': 'true' }), 'Двигать небо наклоном');
+  b.onclick = async () => {
+    const want = !sensor.on;
+    const on = await askTilt(want);
+    b.setAttribute('aria-checked', String(on));
+    msg.textContent = want && !on ? 'Телефон не разрешил следить за наклоном. Небо двигается и пальцем.' : '';
+  };
+  return [b, msg];
 }
 
 /** Заголовок собирается из пыли: буквы слетаются с разных сторон и проступают из размытия. */
@@ -523,6 +539,7 @@ function showQuestion(q: FlatQuestion): void {
         if (d.v != null) {
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.95 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
           sparkleOn(b);
+          haptic(10);
           poke(1);
           if (isColor) colorWave(COLORS[n][1]);
         }
@@ -556,6 +573,7 @@ function showQuestion(q: FlatQuestion): void {
           list.push(t);
           if (!motion.reduced) gsap.fromTo(b, { scale: 0.93 }, { scale: 1, duration: 0.25, ease: 'back.out(4)', clearProps: 'transform' });
           sparkleOn(b);
+          haptic(10);
           poke(1);
         }
         sync();
@@ -672,6 +690,7 @@ function step(i: number): void {
         burst(p.x, p.y, strong ? 46 : 22);
         if (strong) ring(p.x, p.y, 56);
         chime(q.star);
+        haptic(15);
       });
     });
     if (kind === 'new' && i % 5 === 2) setTimeout(shootingStar, 1100);
@@ -874,6 +893,7 @@ function showMap(): void {
     h,
     el('p', { class: 'hint' }, 'Поверни небо пальцем и коснись мира, чтобы влететь в него. Или выбери созвездие в списке.'),
     pickList(),
+    ...tiltSwitch(),
     el('div', { class: 'row' }, btn('Вернуться к вопросу', () => go('q'))),
     copyRow(),
   ], h, 0.5);
@@ -990,6 +1010,27 @@ function showEnd(play: boolean): void {
   });
 }
 
+// ---------- секреты и фон мира ----------
+
+let secrets: typeof import('./secrets') | null = null;
+
+/** Мир, чьи секреты сейчас на небе: только на вопросе и когда перелёт закончен. */
+function secretWorld(): number {
+  if (place.v !== 'q' || scene) return -1;
+  const g = QUESTIONS[place.i].group;
+  return Math.abs(sky.t - SKY_OF_GROUP[g]) < 0.2 ? g : -1;
+}
+
+function startSecrets(): void {
+  import('./secrets').then((m) => {
+    secrets = m;
+    m.initSecrets({ where: secretWorld, hint: () => place.i === 2, anchor: worldAnchor, changed: H.setSecrets });
+  }).catch(() => {});
+}
+
+/** Какой мир звучит: река на входе, рассвет в финале, иначе мир вопроса. */
+const heard = () => (place.v === 'start' ? 0 : place.v === 'end' && sky.home ? 6 : QUESTIONS[place.i].group);
+
 // ---------- касания пейзажа ----------
 
 let taps: number[] = [];
@@ -1005,6 +1046,7 @@ function sceneTap(e: MouseEvent): void {
     return;
   }
   if (what === 'bridge') {
+    if (secrets?.openSecret('bridge')) return;
     bridgeLights();
     bridgeRun();
     return;
@@ -1089,6 +1131,8 @@ function boot(): void {
     gate();
     return;
   }
+  startSecrets();
+  onFrame(() => ambience(heard(), calm.k));
   onAuthFail(() => {
     forgetKey();
     gate();
