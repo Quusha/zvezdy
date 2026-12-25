@@ -2,7 +2,7 @@
 // а пока грузится или если не смог, работает canvas-сцена из scene.ts (уровень 0).
 
 import gsap from 'gsap';
-import { motion, onFrame, quality, setTier } from '../motion';
+import { flashes, motion, onFrame, quality, setTier } from '../motion';
 import { pauseScene, sceneAnchor, sceneHit, setSceneFocus, sky } from '../scene';
 import { css, mixLab, paletteAt } from './palette';
 import type { Engine } from './engine';
@@ -72,14 +72,18 @@ export function worldCharge(x: number, y: number, k: number): void {
 
 /** Вспышка молнии вокруг точки; на уровне 0 мягкая вспышка canvas-сцены. */
 export function worldFlash(x: number, y: number, k: number): void {
+  const n = flashes(2);
+  if (!n) return;
   if (eng) {
-    eng.flash(x, y, k);
+    eng.flash(x, y, k, n > 1);
     return;
   }
   // выше 0.6 canvas-сцена считает это молнией созвездия, здесь не нужно
   const f = Math.min(0.5, k * 0.5);
   gsap.killTweensOf(sky, 'flash');
-  gsap.timeline().to(sky, { flash: f, duration: 0.05 }).to(sky, { flash: f * 0.3, duration: 0.08 }).to(sky, { flash: f * 0.9, duration: 0.05 }).to(sky, { flash: 0, duration: 0.5 });
+  const tl = gsap.timeline().to(sky, { flash: f, duration: 0.05 });
+  if (n > 1) tl.to(sky, { flash: f * 0.3, duration: 0.08 }).to(sky, { flash: f * 0.9, duration: 0.05 });
+  tl.to(sky, { flash: 0, duration: 0.5 });
 }
 
 export const engineOn = () => !!eng;

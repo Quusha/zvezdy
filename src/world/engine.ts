@@ -36,7 +36,7 @@ export interface Engine {
   setFocus(r: { x: number; y: number; w: number; h: number } | null): void;
   setCalm(k: number): void;
   charge(x: number, y: number, k: number): void;
-  flash(x: number, y: number, k: number): void;
+  flash(x: number, y: number, k: number, twice: boolean): void;
   dispose(): void;
 }
 
@@ -273,7 +273,7 @@ export async function createEngine(canvas: HTMLCanvasElement, onLost: () => void
       lives().forEach((l) => l.w.setFocus?.(r));
     },
     charge: (x, y, k) => cur.w.charge?.(x, y, k),
-    flash: (x, y, k) => cur.w.flash?.(x, y, k),
+    flash: (x, y, k, twice) => cur.w.flash?.(x, y, k, twice),
     setCalm(k) {
       calm = k;
       lives().forEach((l) => l.w.setCalm(k));

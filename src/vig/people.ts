@@ -296,6 +296,15 @@ function distance(): Scene {
         c.ellipse(cx, y, half * (i / 3), half * 0.18 * (i / 3), 0, 0, TAU);
         c.stroke();
       }
+      // дорога между ними: огоньки стоят через равный шаг, чем дальше звёзды, тем их больше
+      const gap = R * 0.13, arc = half * 0.42;
+      for (let i = 0, n = Math.floor((half - R * 0.12) / gap); i <= n; i++) {
+        for (const s of i ? [-1, 1] : [1]) {
+          const q = (s * i * gap) / half;
+          const run = v.still ? 0.5 : 0.5 + 0.5 * Math.sin(t * 2 - s * i * 0.6);
+          dot(c, cx + q * half, y + arc * (1 - q * q), 1.3 + run * 0.7, (0.4 + 0.4 * run) * (1 - thread), PEACH);
+        }
+      }
       star(v, ax, y, R * 0.04, GOLD, 1, 0);
       star(v, bx, y, R * 0.04, MINT, 1, 3);
     },

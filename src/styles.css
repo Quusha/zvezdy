@@ -41,7 +41,7 @@ p { margin: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- слои ---------- */
-.scene { cursor: default; position: fixed; top: 0; left: 0; width: 100%; height: 100lvh; display: block; z-index: 0; }
+.scene { cursor: default; position: fixed; top: 0; left: 0; width: 100%; height: var(--sky-h, 100lvh); display: block; z-index: 0; }
 .world { opacity: 0; transition: opacity .7s ease; }
 .world:not(.on) { pointer-events: none; }
 .world.on { opacity: 1; }
@@ -121,7 +121,8 @@ header {
   display: flex; justify-content: space-between; align-items: center; gap: 10px;
   min-height: 48px; color: var(--soft); font-size: 15px; line-height: 1.3;
 }
-.where { display: grid; gap: 1px; }
+/* тень под строками шапки: сквозь них пролетают снег и звёзды */
+.where { display: grid; gap: 1px; text-shadow: 0 0 3px rgba(6, 8, 30, .95), 0 0 9px rgba(6, 8, 30, .8); }
 /* миниатюра созвездия на месте семи точек */
 .where.with-mini { grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
 .where.with-mini > #where { grid-column: 1 / -1; }
@@ -140,6 +141,8 @@ header {
 .dots i.now { transform: scale(1.45); background: var(--peach); box-shadow: 0 0 10px var(--peach); animation: dot 1.8s ease-in-out infinite; }
 @keyframes dot { 50% { box-shadow: 0 0 2px var(--peach); opacity: .75; } }
 .tools { display: flex; gap: 8px; align-items: center; flex: none; }
+/* под кнопками шапки бывают луна и лёд: подложка плотнее, чем у остальных тихих кнопок */
+.tools button.quiet { background: rgba(9, 13, 42, .74); }
 
 /* ---------- кнопки ---------- */
 button {
@@ -288,8 +291,12 @@ input[type='range'].untouched::-moz-range-thumb { background: #b9b3d6; }
   main.split > .stage { grid-column: 2; grid-row: 2; margin: 0; align-self: center; }
   .stage { padding: 30px 30px 28px; }
 }
+/* открыта клавиатура телефона: сценка маленькая, снизу место под клавиатуру */
+html.kb { --slot: 72px; }
+html.kb main { padding-bottom: calc(14px + var(--kb, 0px)); }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition-duration: .01s !important; }
+  /* ровно ноль: даже короткий переход достаётся всем свойствам, и размеры мерились бы старыми */
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
 /* ---------- вход: одна точка света ---------- */

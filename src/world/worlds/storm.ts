@@ -10,7 +10,7 @@ import { createBolt } from '../bolt';
 import { mixLab, labToRgb, skyMod, type Lab } from '../palette';
 import type { FrameCtx, World } from '../types';
 import { bridgeLights, sky as skyState } from '../../scene';
-import { clamp, motion, rand } from '../../motion';
+import { clamp, flashes, motion, rand } from '../../motion';
 
 const TREE_VERT = /* glsl */ `
 attribute float aH;
@@ -317,16 +317,15 @@ export function createStorm(common: Record<string, { value: unknown }>): World {
       bolt.strike([sx, sy], [px, deck - ph - 3 - bridge.position.y], 2.6);
       return;
     }
+    const n = flashes(2);
+    if (!n) return;
     const x = rand(0.45, 0.97) * W;
     flashAt.x = x;
     flashAt.y = hz * rand(0.3, 0.45);
     if (!sheet) bolt.strike([x, hz * 0.4], [x + rand(-70, 70), hz - rand(2, 14)], 1.8);
-    gsap.timeline()
-      .set(own, { flash: 0 })
-      .to(own, { flash: 1, duration: 0.05 })
-      .to(own, { flash: 0.25, duration: 0.09 })
-      .to(own, { flash: sheet ? 0.6 : 0.9, duration: 0.05 })
-      .to(own, { flash: 0, duration: 0.55, ease: 'power2.out' });
+    const tl = gsap.timeline().set(own, { flash: 0 }).to(own, { flash: 1, duration: 0.05 });
+    if (n > 1) tl.to(own, { flash: 0.25, duration: 0.09 }).to(own, { flash: sheet ? 0.6 : 0.9, duration: 0.05 });
+    tl.to(own, { flash: 0, duration: 0.55, ease: 'power2.out' });
   }
 
   const world = {
@@ -361,16 +360,13 @@ export function createStorm(common: Record<string, { value: unknown }>): World {
       ch.y = y;
       ch.k = k;
     },
-    flash(x: number, y: number, k: number) {
+    flash(x: number, y: number, k: number, twice: boolean) {
       flashAt.x = x;
       flashAt.y = y;
       gsap.killTweensOf(own);
-      gsap.timeline()
-        .set(own, { flash: 0 })
-        .to(own, { flash: k, duration: 0.05 })
-        .to(own, { flash: 0.25 * k, duration: 0.08 })
-        .to(own, { flash: 0.85 * k, duration: 0.05 })
-        .to(own, { flash: 0, duration: 0.6, ease: 'power2.out' });
+      const tl = gsap.timeline().set(own, { flash: 0 }).to(own, { flash: k, duration: 0.05 });
+      if (twice) tl.to(own, { flash: 0.25 * k, duration: 0.08 }).to(own, { flash: 0.85 * k, duration: 0.05 });
+      tl.to(own, { flash: 0, duration: 0.6, ease: 'power2.out' });
     },
     anchor(name: 'moon' | 'bridge') {
       return name === 'bridge' ? { x: (b0 + b1) / 2 + bridge.position.x, y: deck - ph / 2 - bridge.position.y, r: ph / 2, w: b1 - b0 } : null;

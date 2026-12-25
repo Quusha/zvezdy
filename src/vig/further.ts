@@ -226,67 +226,91 @@ function globe(): Scene {
 
 // ---------- q38 дверь среди звёзд ----------
 
+/** Арка: прямые стороны и круглый верх. */
+function arch(c: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number): void {
+  c.beginPath();
+  c.moveTo(x0, y0 + h);
+  c.lineTo(x0, y0 + w / 2);
+  c.arc(x0 + w / 2, y0 + w / 2, w / 2, Math.PI, 0);
+  c.lineTo(x0 + w, y0 + h);
+  c.closePath();
+}
+
 function door(): Scene {
   const open = new Spring(0, 0, 8, 5);
   return {
     draw(v) {
       const { c, cx, cy, R, t, dt } = v;
-      open.to = clamp(0.04 + len(v) / 160) * 0.95;
+      open.to = clamp(0.12 + len(v) / 160) * 0.95;
       const o = clamp(open.step(dt));
       stars(v, v.low ? 16 : 30, 38);
-      const dw = R * 0.55, dh = R * 1.05, x0 = cx - dw / 2, y0 = cy - dh * 0.55;
-      // за дверью рассвет
-      const g = c.createLinearGradient(0, y0, 0, y0 + dh);
+      const dw = R * 0.95, dh = R * 1.35, x0 = cx - dw / 2, y0 = cy - dh * 0.56 + (v.still ? 0 : Math.sin(t * 0.8) * R * 0.02);
+      const foot = y0 + dh;
+      glow(c, cx, cy, R * (0.7 + 0.7 * o), PEACH, 0.12 + 0.35 * o);
+      // внутри арки рассвет
+      c.save();
+      arch(c, x0, y0, dw, dh);
+      c.clip();
+      const g = c.createLinearGradient(0, y0, 0, foot);
       g.addColorStop(0, '#9a8ae0');
       g.addColorStop(0.55, '#ffb4a0');
       g.addColorStop(1, '#ffe2a0');
       c.fillStyle = g;
       c.fillRect(x0, y0, dw, dh);
-      const sun = y0 + dh * (1.05 - 0.4 * o);
-      c.save();
-      c.beginPath();
-      c.rect(x0, y0, dw, dh);
-      c.clip();
-      glow(c, cx, sun, dw * 0.9, GOLD, 0.9);
+      const sun = y0 + dh * (1.02 - 0.42 * o);
+      glow(c, cx, sun, dw * 0.8, GOLD, 0.9);
       c.fillStyle = rgba('255,246,220', 1);
       c.beginPath();
-      c.arc(cx, sun, dw * 0.18, 0, TAU);
+      c.arc(cx, sun, dw * 0.13, 0, TAU);
       c.fill();
       c.fillStyle = rgba('120,90,150', 0.6);
       c.beginPath();
-      c.moveTo(x0, y0 + dh);
-      c.quadraticCurveTo(cx, y0 + dh * 0.82, x0 + dw, y0 + dh * 0.9);
-      c.lineTo(x0 + dw, y0 + dh);
+      c.moveTo(x0, foot);
+      c.lineTo(x0, y0 + dh * 0.9);
+      c.quadraticCurveTo(cx, y0 + dh * 0.8, x0 + dw, y0 + dh * 0.9);
+      c.lineTo(x0 + dw, foot);
       c.fill();
       c.restore();
+      // две створки расходятся от середины, каждая на своих петлях
+      const turn = Math.cos(o * Math.PI * 0.46);
+      for (const side of [-1, 1]) {
+        c.save();
+        c.translate(cx + (side * dw) / 2, 0);
+        c.scale(-side * turn, 1);
+        c.beginPath();
+        c.rect(0, y0 - 2, dw / 2, dh + 4);
+        c.clip();
+        arch(c, 0, y0, dw, dh);
+        c.fillStyle = '#41336f';
+        c.fill();
+        // на створках месяц и звёзды
+        c.strokeStyle = rgba(LILAC, 0.55);
+        c.lineWidth = 1.2;
+        arch(c, dw * 0.07, y0 + dw * 0.07, dw * 0.86, dh * 0.86);
+        c.stroke();
+        for (let i = 0; i < 6; i++) dot(c, dw * (0.14 + 0.28 * hash(i * 5.1 + side)), y0 + dh * (0.34 + 0.09 * i), 1.1 + hash(i) * 0.9, 0.8, i % 2 ? GOLD : CREAM);
+        dot(c, dw * 0.44, y0 + dh * 0.6, 2.6, 1, GOLD);
+        c.restore();
+      }
       // свет льётся наружу
-      c.fillStyle = rgba('255,210,170', 0.18 * o);
+      c.fillStyle = rgba('255,210,170', 0.2 * o);
       c.beginPath();
-      c.moveTo(x0, y0 + dh);
-      c.lineTo(x0 + dw, y0 + dh);
-      c.lineTo(x0 + dw + R * 0.6 * o, y0 + dh + R * 0.4);
-      c.lineTo(x0 - R * 0.6 * o, y0 + dh + R * 0.4);
+      c.moveTo(x0, foot);
+      c.lineTo(x0 + dw, foot);
+      c.lineTo(x0 + dw + R * 0.45 * o, foot + R * 0.3);
+      c.lineTo(x0 - R * 0.45 * o, foot + R * 0.3);
       c.fill();
-      glow(c, cx, cy, R * (0.4 + 0.8 * o), PEACH, 0.15 + 0.35 * o);
-      // полотно двери поворачивается на петлях слева
-      const lw = dw * Math.cos(o * Math.PI * 0.46);
-      c.fillStyle = '#4a3a78';
-      c.beginPath();
-      c.moveTo(x0, y0);
-      c.lineTo(x0 + lw, y0 + dh * 0.04 * o);
-      c.lineTo(x0 + lw, y0 + dh - dh * 0.04 * o);
-      c.lineTo(x0, y0 + dh);
-      c.fill();
-      c.fillStyle = rgba(GOLD, 0.9);
-      c.beginPath();
-      c.arc(x0 + lw * 0.85, y0 + dh * 0.55, 2.4, 0, TAU);
-      c.fill();
-      // рама
-      c.strokeStyle = rgba(CREAM, 0.85);
-      c.lineWidth = 2.4;
-      c.strokeRect(x0, y0, dw, dh);
-      glowE(c, cx, y0 + dh + 4, dw * 0.9, R * 0.05, LILAC, 0.4);
-      void t;
+      // рама и звёзды, выложенные по арке
+      arch(c, x0, y0, dw, dh);
+      c.strokeStyle = rgba(CREAM, 0.8);
+      c.lineWidth = 2;
+      c.stroke();
+      for (let i = 0; i <= 6; i++) {
+        const a = Math.PI + (i / 6) * Math.PI;
+        const tw = v.still ? 0.8 : 0.65 + 0.35 * Math.sin(t * 1.6 + i * 1.3);
+        spark(c, cx + Math.cos(a) * dw * 0.6, y0 + dw / 2 + Math.sin(a) * dw * 0.6, R * (i === 3 ? 0.075 : 0.045), tw, i === 3 ? GOLD : CREAM, 0);
+      }
+      glowE(c, cx, foot + 4, dw * 0.8, R * 0.05, LILAC, 0.4);
     },
   };
 }
@@ -303,6 +327,15 @@ function stairs(): Scene {
       const sw = R * 0.24, sh = R * 0.15;
       const x0 = cx - R * 1.05, y0 = cy + R * 0.75;
       let topX = x0, topY = y0;
+      // будущие ступени намечены пунктиром, ближайшая зовёт сильнее
+      c.lineWidth = 1.2;
+      c.setLineDash([3, 4]);
+      for (let i = n; i < steps.length; i++) {
+        const near = i === n ? 0.35 + (v.still ? 0 : 0.2 * Math.sin(t * 2.2)) : 0;
+        c.strokeStyle = rgba(CREAM, 0.34 - i * 0.012 + near);
+        c.strokeRect(x0 + i * sw * 0.78, y0 - i * sh, sw, sh * 0.45);
+      }
+      c.setLineDash([]);
       steps.forEach((s, i) => {
         s.to = i < n ? 1 : 0;
         const k = clamp(s.step(dt));

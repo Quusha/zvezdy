@@ -841,12 +841,13 @@ function pickGroup(g: number): void {
   go('q', g * 7 + (firstDark ?? 0));
 }
 
+const groupNote = (gi: number) => (litInGroup(gi) === 7 ? GROUPS[gi].figure.toLowerCase() : `${litInGroup(gi)} из 7`);
+
 function pickList(): HTMLElement {
   return el('div', { class: 'picklist', role: 'group', 'aria-label': 'Созвездия' },
     ...GROUPS.map((g, gi) => {
-      const n = litInGroup(gi);
       const b = btn('', () => pickGroup(gi));
-      b.append(g.name, el('small', {}, n === 7 ? g.figure.toLowerCase() : `${n} из 7`));
+      b.append(g.name, el('small', {}, groupNote(gi)));
       return b;
     }));
 }
@@ -1084,13 +1085,52 @@ addEventListener('pointermove', (e) => {
 // ---------- клавиатура на телефоне ----------
 
 const vv = window.visualViewport;
-vv?.addEventListener('resize', () => {
+const typing = () => {
   const a = document.activeElement as HTMLElement | null;
-  if (!a || !/^(TEXTAREA|INPUT)$/.test(a.tagName) || (a as HTMLInputElement).type === 'range') return;
-  const nextBtn = document.getElementById('next');
-  const r = (nextBtn ?? a).getBoundingClientRect();
-  const bottom = vv.height + vv.offsetTop;
-  if (r.bottom > bottom - 8) scrollBy({ top: r.bottom - bottom + 16, behavior: 'auto' });
+  return !!a && /^(TEXTAREA|INPUT)$/.test(a.tagName) && (a as HTMLInputElement).type !== 'range';
+};
+/** Наибольшая высота окна при этой ширине: от неё видно, что снизу выехала клавиатура. */
+const full = { w: 0, h: 0, sky: 0 };
+
+/**
+ * Пока клавиатура открыта, сценка сжимается, а страница получает место снизу:
+ * в Safari клавиатура ложится поверх страницы, в Chrome окно само становится ниже.
+ * Закрытие ловим по высоте, а не по потере фокуса: иначе кнопка уедет из-под пальца.
+ */
+function keyboard(): void {
+  const h = vv ? vv.height * vv.scale : innerHeight;
+  if (innerWidth !== full.w) Object.assign(full, { w: innerWidth, h: Math.max(innerHeight, h) });
+  full.h = Math.max(full.h, innerHeight, h);
+  const root = document.documentElement;
+  const was = root.classList.contains('kb');
+  const low = h < full.h * 0.78 && full.h - h > 120;
+  const open = low && (was || typing());
+  root.style.setProperty('--kb', open ? `${Math.max(0, Math.round(innerHeight - h))}px` : '0px');
+  // небо не перестраивается под низкое окно
+  if (open) root.style.setProperty('--sky-h', `${full.sky}px`);
+  else {
+    root.style.removeProperty('--sky-h');
+    if (!low) full.sky = $('scene').clientHeight;
+  }
+  if (open !== was) {
+    root.classList.toggle('kb', open);
+    layout(place.v === 'map' || place.v === 'end');
+    if (miniMode()) H.camera(QUESTIONS[place.i].group, 0, false, MINI);
+  }
+  if (!open || !typing() || !vv) return;
+  // видно и поле, и кнопку под ним; если вместе не помещаются, важнее поле
+  const field = document.activeElement!.getBoundingClientRect();
+  const next = (document.getElementById('next') ?? document.activeElement!).getBoundingClientRect();
+  const top = vv.offsetTop + 8, bottom = vv.offsetTop + vv.height - 8;
+  const by = next.bottom > bottom ? next.bottom - bottom : 0;
+  const lift = field.top - by < top ? field.top - top : by;
+  if (Math.abs(lift) > 1) scrollBy({ top: lift, behavior: 'auto' });
+}
+vv?.addEventListener('resize', keyboard);
+addEventListener('resize', keyboard);
+// клавиатура уже открыта, а поле другое: например, следующий вопрос
+document.addEventListener('focusin', () => {
+  if (typing() && document.documentElement.classList.contains('kb')) keyboard();
 });
 
 // ---------- без ключа ----------
@@ -1124,6 +1164,7 @@ function boot(): void {
   preload(QUESTIONS[place.i].group);
   document.body.append(el('div', { class: 'skip-tip', 'aria-hidden': 'true' }, 'Коснись, чтобы пропустить'));
   startLoop();
+  keyboard();
 
   const key = readKey();
   if (!configured() || !key) {
@@ -1181,6 +1222,8 @@ function boot(): void {
     if (place.v === 'map' || place.v === 'end' || place.v === 'start') H.paint(-1, place.done);
     else if (place.v === 'q') H.paint(place.i, place.done);
     header();
+    // карта могла открыться раньше, чем пришли ответы с другого устройства
+    document.querySelectorAll('.picklist small').forEach((e, gi) => (e.textContent = groupNote(gi)));
     if (!(place.v === 'q' && QUESTIONS[place.i].id === 'q04')) syncSkyMods(place.v === 'q' ? QUESTIONS[place.i].id : '');
   });
 }

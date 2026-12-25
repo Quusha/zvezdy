@@ -682,7 +682,16 @@ function flyInto(gi: number): void {
   let target = -lon;
   while (target - orb.yaw > Math.PI) target -= Math.PI * 2;
   while (orb.yaw - target > Math.PI) target += Math.PI * 2;
-  const tl = gsap.timeline({ onComplete: () => picker?.(gi) });
+  // второе касание сразу открывает вопрос
+  const land = () => {
+    removeEventListener('pointerdown', land, true);
+    tl.kill();
+    gsap.killTweensOf(camState);
+    gsap.killTweensOf(cons, 'opacity');
+    picker?.(gi);
+  };
+  const tl = gsap.timeline({ onComplete: land });
+  addEventListener('pointerdown', land, true);
   tl.to(orb, { yaw: target, duration: 0.7, ease: 'power2.inOut', onUpdate: layoutOrbit });
   tl.add(() => {
     const t = conT[gi];

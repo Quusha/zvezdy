@@ -194,6 +194,22 @@ export function haptic(ms: number | number[] = 12): void {
   navigator.vibrate?.(ms);
 }
 
+// ---------- вспышки ----------
+
+const flashLog: number[] = [];
+
+/**
+ * Не больше трёх вспышек в секунду на весь экран, откуда бы они ни шли.
+ * want: сколько вспышек хочет молния; возвращает, сколько можно сейчас (0, 1 или 2).
+ */
+export function flashes(want: number): number {
+  const now = performance.now();
+  while (flashLog.length && now - flashLog[0] > 1200) flashLog.shift();
+  const n = Math.min(want, 3 - flashLog.length);
+  for (let i = 0; i < n; i++) flashLog.push(now);
+  return n;
+}
+
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

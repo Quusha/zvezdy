@@ -63,7 +63,8 @@ void main() {
     float y = mod(aSeed.y * hh + uTime * sp, hh) - 30.0;
     float x = mod(aSeed.x * span + sin(uTime * (0.35 + aSeed.w * 0.5) + aSeed.y * 30.0) * (8.0 + depth * 22.0) + uTime * (5.0 + depth * 12.0), span) - 40.0;
     p = vec2(x, y);
-    a = (0.22 + 0.62 * depth) * (1.0 - 0.45 * uCalm);
+    // под строками шапки снег почти не виден: белые хлопья съедали бы белый текст
+    a = (0.22 + 0.62 * depth) * (1.0 - 0.45 * uCalm) * mix(0.1, 1.0, smoothstep(84.0, 130.0, y));
     size = 2.0 + depth * depth * 10.0;
     vC = uColA;
   } else if (aKind < 3.5) {

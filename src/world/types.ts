@@ -39,7 +39,7 @@ export interface World {
   /** активность: облако под пальцем наливается светом (k 0..1) */
   charge?(x: number, y: number, k: number): void;
   /** активность: удар молнии освещает облака вокруг точки */
-  flash?(x: number, y: number, k: number): void;
+  flash?(x: number, y: number, k: number, twice: boolean): void;
   /** где на экране луна или мост: к ним привязаны секреты */
   anchor?(name: 'moon' | 'bridge'): Anchor | null;
   /** где на экране созвездие: оттуда бьёт его молния */

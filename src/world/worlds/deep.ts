@@ -77,7 +77,8 @@ export function createDeep(common: Record<string, { value: unknown }>): World {
     for (let x = -80; x <= W + 80; x += 12) top.push([x, topY(x)]);
     m.add(back, new Builder().under(top, H + 80), water, 0);
     // лёд сверху: неровный край, трещины
-    const iceY = H * 0.09;
+    // шапка целиком лежит на льду: светлая кромка проходит ниже строки сохранения
+    const iceY = Math.max(H * 0.125, 108);
     const edge: [number, number][] = [];
     for (let x = -80; x <= W + 80; x += 18) edge.push([x, iceY + Math.sin(x * 0.03) * 6 + rand(-5, 5)]);
     const ice = new Builder();
@@ -100,6 +101,10 @@ export function createDeep(common: Record<string, { value: unknown }>): World {
       cracks.line(pts, 0.6);
     }
     cracks.line(top, 1.6);
+    // светлая кромка: лунный свет собирается на нижнем крае льда
+    cracks.line(edge, 1.5);
+    crackMat.uniforms.uY0.value = iceY * 0.92;
+    crackMat.uniforms.uY1.value = iceY;
     m.add(back, cracks, crackMat, 3);
     rays.uniforms.uTop.value = iceY;
     m.add(back, new Builder().rect(-80, iceY - 4, W + 80, H), rays, 4);
@@ -183,10 +188,11 @@ export function createDeep(common: Record<string, { value: unknown }>): World {
       const deep: Lab = mixLab(p.top, p.mid, 0.5);
       shade(water.uniforms.uA.value, mixLab(p.trans, p.hor, 0.35), 0.85, 0.9);
       shade(water.uniforms.uB.value, deep, 0.6, 0.9);
-      shade(iceMat.uniforms.uA.value, mixLab(ICE, p.accent, 0.15), 0.95, 0.6);
-      shade(iceMat.uniforms.uB.value, mixLab(ICE, p.hor, 0.4), 0.85, 0.7);
-      shade(crackMat.uniforms.uA.value, mixLab(ICE, WHITE, 0.6), 0.98, 0.4);
-      crackMat.uniforms.uB.value.copy(crackMat.uniforms.uA.value);
+      // ночной лёд тёмный в толще: на нём лежит шапка, светлый текст должен читаться
+      shade(iceMat.uniforms.uA.value, mixLab(ICE, p.trans, 0.35), 0.33, 1.1);
+      shade(iceMat.uniforms.uB.value, mixLab(ICE, p.hor, 0.5), 0.5, 1.2);
+      shade(crackMat.uniforms.uA.value, mixLab(ICE, p.hor, 0.4), 0.52, 0.9);
+      shade(crackMat.uniforms.uB.value, mixLab(ICE, WHITE, 0.6), 0.96, 0.6);
       const rc = labToRgb(mixLab(p.accent, WHITE, 0.3));
       rays.uniforms.uCol.value.set(rc[0], rc[1], rc[2]);
       rays.uniforms.uK.value = 0.8 * (1 - 0.4 * calm);

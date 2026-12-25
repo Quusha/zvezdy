@@ -22,8 +22,7 @@ function snowHill(v: V, y: number, a = 1): void {
   c.beginPath();
   c.moveTo(cx - R * 1.3, y + R * 0.6);
   c.quadraticCurveTo(cx - R * 0.6, y - R * 0.12, cx, y);
-  c.quadraticCurveTo(cx + R * 0.6, y + R * 0.1, cx + R * 1.3, y - R * 0.04);
-  c.lineTo(cx + R * 1.3, y + R * 0.6);
+  c.quadraticCurveTo(cx + R * 0.7, y + R * 0.08, cx + R * 1.3, y + R * 0.6);
   c.fill();
 }
 

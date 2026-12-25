@@ -3,7 +3,7 @@
 // подвесной мост, река с отражениями, ближний берег, холм с юртой и шәугімом, сухая трава, снег.
 
 import gsap from 'gsap';
-import { clamp, motion, onFrame, pointer, quality, rand, tilt } from './motion';
+import { clamp, flashes, motion, onFrame, pointer, quality, rand, tilt } from './motion';
 import { labToRgb, mixLab, paletteAt, skyMod, type Lab } from './world/palette';
 
 const lab255 = (c: Lab, l = 1): RGB => labToRgb([c[0] * l, c[1], c[2]]).map((v) => v * 255) as RGB;
@@ -358,7 +358,7 @@ function hillY(k: number, x: number): number {
 let moon: { x: number; y: number; r: number } | null = null;
 function moonPos(p: Pal, tx: number): { x: number; y: number; r: number } {
   const u = clamp((sky.t - 2) / 3.5);
-  return { x: W * (0.18 + 0.64 * u) + tx * 3, y: H * (0.2 - 0.09 * Math.sin(Math.PI * u)), r: clamp(Math.min(W, H) * 0.032, 12, 26) * (0.9 + 0.1 * p.moon) };
+  return { x: W * (0.18 + 0.64 * u) + tx * 3, y: Math.max(126, H * (0.2 - 0.09 * Math.sin(Math.PI * u))), r: clamp(Math.min(W, H) * 0.032, 12, 26) * (0.9 + 0.1 * p.moon) };
 }
 
 function draw(t: number, dt: number): void {
@@ -446,6 +446,7 @@ function draw(t: number, dt: number): void {
       // звёзды рядом с курсором разгораются
       const pd = Math.hypot(pointer.x - x, pointer.y - y);
       if (pd < 90) a = Math.min(1, a + (1 - pd / 90) * 0.6 * sa);
+      a *= underHeader(x, y);
       if (a < 0.02) continue;
       if (s.r > 1.15 || pd < 50) {
         const g = s.r * 7;
@@ -894,6 +895,9 @@ function drawGrass(t: number, dx: number, dy: number, p: Pal): void {
   }
 }
 
+/** Под строками шапки звёзды и снег почти гаснут, иначе белое съедает белый текст. */
+const underHeader = (x: number, y: number) => (x < 260 ? 0.15 + 0.85 * clamp((y - 90) / 40) : 1);
+
 function drawSnow(dt: number, t: number): void {
   if (!flakes.length) return;
   const still = motion.reduced;
@@ -913,7 +917,7 @@ function drawSnow(dt: number, t: number): void {
       if (f.y > H + 10 || f.x < -50 || f.x > W + 50) Object.assign(f, newFlake(false));
     }
     const r = f.r * 2.2;
-    ctx.globalAlpha = (0.35 + f.d * 0.55) * (nearFocus(f.x, f.y) ? 0.5 : 1);
+    ctx.globalAlpha = (0.35 + f.d * 0.55) * (nearFocus(f.x, f.y) ? 0.5 : 1) * underHeader(f.x, f.y);
     ctx.drawImage(flakeSprite, f.x - r, f.y - r, r * 2, r * 2);
   }
   ctx.globalAlpha = 1;
@@ -981,11 +985,11 @@ export function colorWave(color: string): void {
 
 export function lightningFlash(): void {
   if (motion.reduced) return;
-  gsap.timeline()
-    .to(sky, { flash: 1, duration: 0.05 })
-    .to(sky, { flash: 0.2, duration: 0.08 })
-    .to(sky, { flash: 0.8, duration: 0.04 })
-    .to(sky, { flash: 0, duration: 0.5, ease: 'power2.out' });
+  const n = flashes(2);
+  if (!n) return;
+  const tl = gsap.timeline().to(sky, { flash: 1, duration: 0.05 });
+  if (n > 1) tl.to(sky, { flash: 0.2, duration: 0.08 }).to(sky, { flash: 0.8, duration: 0.04 });
+  tl.to(sky, { flash: 0, duration: 0.5, ease: 'power2.out' });
 }
 
 export const SKY_OF_GROUP = [1, 2, 3, 4, 4.5, 5];
